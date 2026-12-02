@@ -1,7 +1,8 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.openphc.cce.receiver.config.NotificationProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class RecipientResolver {
 
     private static final Logger log = LoggerFactory.getLogger(RecipientResolver.class);
-    private final ObjectMapper om = new ObjectMapper();
+    private final ObjectMapper om = JsonMapper.builder().build();
 
     private final RestClient restClient;
     private final NotificationProperties props;
@@ -100,7 +101,7 @@ public class RecipientResolver {
             JsonNode results = om.readTree(response == null ? "{}" : response).path("results");
             if (results.isArray()) {
                 for (JsonNode r : results) {
-                    String uuid = r.path("uuid").asText(null);
+                    String uuid = r.path("uuid").asString(null);
                     if (uuid != null && !uuid.isBlank()) uuids.add(uuid);
                 }
             }

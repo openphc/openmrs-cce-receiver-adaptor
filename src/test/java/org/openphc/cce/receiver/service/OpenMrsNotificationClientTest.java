@@ -1,7 +1,8 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 class OpenMrsNotificationClientTest {
 
-    private static final ObjectMapper OM = new ObjectMapper();
+    private static final ObjectMapper OM = JsonMapper.builder().build();
 
     private WireMockServer wm;
     private OpenMrsNotificationClient client;
@@ -69,24 +70,24 @@ class OpenMrsNotificationClientTest {
         assertEquals(false, body.path("satisfiedByAny").asBoolean());
 
         // OpenMRS expects yyyy-MM-dd'T'HH:mm:ss.SSSZ — numeric offset, NOT trailing 'Z'.
-        String date = body.path("dateToExpire").asText();
+        String date = body.path("dateToExpire").asString();
         assertTrue(date.matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}[+-]\\d{4}"),
                 "dateToExpire must use OpenMRS Long-ISO8601 format, was: " + date);
 
         // Recipients are wrapped as [{recipient: uuid}, ...]
         JsonNode recips = body.path("recipients");
         assertEquals(2, recips.size());
-        assertEquals("user-uuid-1", recips.get(0).path("recipient").asText());
-        assertEquals("user-uuid-2", recips.get(1).path("recipient").asText());
+        assertEquals("user-uuid-1", recips.get(0).path("recipient").asString());
+        assertEquals("user-uuid-2", recips.get(1).path("recipient").asString());
 
         // text is the stringified NotificationPayload JSON
-        JsonNode text = OM.readTree(body.path("text").asText());
+        JsonNode text = OM.readTree(body.path("text").asString());
         assertEquals(1, text.path("v").asInt());
-        assertEquals("REFERRAL_ARRIVED", text.path("type").asText());
-        assertEquals("INFO", text.path("severity").asText());
-        assertEquals("New referral received", text.path("title").asText());
-        assertEquals("Patient X has been referred", text.path("body").asText());
-        assertEquals("/openmrs/spa/x", text.path("link").asText());
+        assertEquals("REFERRAL_ARRIVED", text.path("type").asString());
+        assertEquals("INFO", text.path("severity").asString());
+        assertEquals("New referral received", text.path("title").asString());
+        assertEquals("Patient X has been referred", text.path("body").asString());
+        assertEquals("/openmrs/spa/x", text.path("link").asString());
     }
 
     @Test
@@ -151,13 +152,13 @@ class OpenMrsNotificationClientTest {
         client.notify(payload(bigBody), List.of("u"), "key-trunc");
 
         var req = wm.findAll(postRequestedFor(urlEqualTo("/alert"))).get(0);
-        String text = OM.readTree(req.getBodyAsString()).path("text").asText();
+        String text = OM.readTree(req.getBodyAsString()).path("text").asString();
 
         assertTrue(text.length() <= 512, "text must fit DB column, was " + text.length());
-        String trimmedBody = OM.readTree(text).path("body").asText();
+        String trimmedBody = OM.readTree(text).path("body").asString();
         assertTrue(trimmedBody.length() < 2000, "body must be truncated, was " + trimmedBody.length());
         // Title + envelope must survive untouched.
-        assertEquals("New referral received", OM.readTree(text).path("title").asText());
+        assertEquals("New referral received", OM.readTree(text).path("title").asString());
     }
 
     @Test
@@ -188,7 +189,7 @@ class OpenMrsNotificationClientTest {
         long after = System.currentTimeMillis();
 
         var req = wm.findAll(postRequestedFor(urlEqualTo("/alert"))).get(0);
-        String date = OM.readTree(req.getBodyAsString()).path("dateToExpire").asText();
+        String date = OM.readTree(req.getBodyAsString()).path("dateToExpire").asString();
         // Parse back via the same pattern; expect ~now+1h within test elapsed window.
         java.time.OffsetDateTime parsed = java.time.OffsetDateTime.parse(
                 date, java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ"));

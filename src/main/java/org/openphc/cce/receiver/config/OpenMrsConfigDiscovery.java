@@ -1,7 +1,8 @@
 package org.openphc.cce.receiver.config;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -23,7 +24,7 @@ public class OpenMrsConfigDiscovery {
     private final RestClient restClient;
     private final DiscoveredConfig discoveredConfig;
     private final OpenMrsProperties properties;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     public OpenMrsConfigDiscovery(@Qualifier("openmrsRestClient") RestClient restClient,
                                   DiscoveredConfig discoveredConfig,
@@ -72,7 +73,7 @@ public class OpenMrsConfigDiscovery {
 
             JsonNode results = objectMapper.readTree(response).path("results");
             if (results.isArray() && !results.isEmpty()) {
-                discoveredConfig.setLocationUuid(results.get(0).path("uuid").asText());
+                discoveredConfig.setLocationUuid(results.get(0).path("uuid").asString());
                 log.info("Discovered location: {}", discoveredConfig.getLocationUuid());
             }
         } catch (Exception e) {
@@ -90,8 +91,8 @@ public class OpenMrsConfigDiscovery {
             JsonNode results = objectMapper.readTree(response).path("results");
             if (results.isArray()) {
                 for (JsonNode type : results) {
-                    String name = type.path("display").asText(type.path("name").asText(""));
-                    String uuid = type.path("uuid").asText();
+                    String name = type.path("display").asString(type.path("name").asString(""));
+                    String uuid = type.path("uuid").asString();
                     discoveredConfig.addSourceIdentifierType(name, uuid);
 
                     // Check if this is the configured primary identifier type
@@ -122,7 +123,7 @@ public class OpenMrsConfigDiscovery {
 
             JsonNode results = objectMapper.readTree(response).path("results");
             if (results.isArray() && !results.isEmpty()) {
-                discoveredConfig.setIdgenSourceUuid(results.get(0).path("uuid").asText());
+                discoveredConfig.setIdgenSourceUuid(results.get(0).path("uuid").asString());
                 log.info("Discovered idgen source: {}", discoveredConfig.getIdgenSourceUuid());
             }
         } catch (Exception e) {
@@ -141,16 +142,16 @@ public class OpenMrsConfigDiscovery {
             if (results.isArray()) {
                 // Prefer "Facility Visit"
                 for (JsonNode vt : results) {
-                    String name = vt.path("display").asText(vt.path("name").asText(""));
+                    String name = vt.path("display").asString(vt.path("name").asString(""));
                     if ("Facility Visit".equalsIgnoreCase(name)) {
-                        discoveredConfig.setVisitTypeUuid(vt.path("uuid").asText());
+                        discoveredConfig.setVisitTypeUuid(vt.path("uuid").asString());
                         log.info("Discovered visit type 'Facility Visit': {}", discoveredConfig.getVisitTypeUuid());
                         return;
                     }
                 }
                 // Fallback to first
                 if (!results.isEmpty()) {
-                    discoveredConfig.setVisitTypeUuid(results.get(0).path("uuid").asText());
+                    discoveredConfig.setVisitTypeUuid(results.get(0).path("uuid").asString());
                     log.info("Using first visit type: {}", discoveredConfig.getVisitTypeUuid());
                 }
             }
@@ -169,8 +170,8 @@ public class OpenMrsConfigDiscovery {
             JsonNode results = objectMapper.readTree(response).path("results");
             if (results.isArray()) {
                 for (JsonNode et : results) {
-                    String name = et.path("display").asText(et.path("name").asText(""));
-                    String uuid = et.path("uuid").asText();
+                    String name = et.path("display").asString(et.path("name").asString(""));
+                    String uuid = et.path("uuid").asString();
                     discoveredConfig.getEncounterTypeCache().put(name, uuid);
                 }
                 log.info("Discovered {} encounter types", results.size());
@@ -190,8 +191,8 @@ public class OpenMrsConfigDiscovery {
             JsonNode results = objectMapper.readTree(response).path("results");
             if (results.isArray()) {
                 for (JsonNode at : results) {
-                    String name = at.path("display").asText(at.path("name").asText(""));
-                    String uuid = at.path("uuid").asText();
+                    String name = at.path("display").asString(at.path("name").asString(""));
+                    String uuid = at.path("uuid").asString();
                     if (name.toLowerCase().contains("phone")) {
                         discoveredConfig.setPhoneNumberAttributeTypeUuid(uuid);
                     } else if (name.toLowerCase().contains("email")) {
@@ -227,11 +228,11 @@ public class OpenMrsConfigDiscovery {
             JsonNode results = objectMapper.readTree(response).path("results");
             if (results.isArray() && !results.isEmpty()) {
                 for (JsonNode r : results) {
-                    if (r.path("display").asText("").equalsIgnoreCase(name)) {
-                        return r.path("uuid").asText(null);
+                    if (r.path("display").asString("").equalsIgnoreCase(name)) {
+                        return r.path("uuid").asString(null);
                     }
                 }
-                return results.get(0).path("uuid").asText(null);
+                return results.get(0).path("uuid").asString(null);
             }
         } catch (Exception e) {
             log.warn("Failed to search concept '{}': {}", name, e.getMessage());
@@ -258,8 +259,8 @@ public class OpenMrsConfigDiscovery {
             JsonNode results = objectMapper.readTree(response).path("results");
             if (results.isArray() && !results.isEmpty()) {
                 for (JsonNode t : results) {
-                    if (typeName.equalsIgnoreCase(t.path("display").asText(t.path("name").asText("")))) {
-                        String uuid = t.path("uuid").asText();
+                    if (typeName.equalsIgnoreCase(t.path("display").asString(t.path("name").asString("")))) {
+                        String uuid = t.path("uuid").asString();
                         discoveredConfig.addSourceIdentifierType(typeName, uuid);
                         log.info("Found existing identifier type '{}': {}", typeName, uuid);
                         return uuid;
@@ -283,7 +284,7 @@ public class OpenMrsConfigDiscovery {
                     .retrieve()
                     .body(String.class);
 
-            String uuid = objectMapper.readTree(response).path("uuid").asText(null);
+            String uuid = objectMapper.readTree(response).path("uuid").asString(null);
             if (uuid != null) {
                 discoveredConfig.addSourceIdentifierType(typeName, uuid);
                 log.info("Created identifier type '{}': {}", typeName, uuid);

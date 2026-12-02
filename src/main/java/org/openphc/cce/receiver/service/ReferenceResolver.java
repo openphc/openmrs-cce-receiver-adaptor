@@ -1,8 +1,9 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -18,7 +19,7 @@ public class ReferenceResolver {
     private static final Logger log = LoggerFactory.getLogger(ReferenceResolver.class);
     private final RestClient restClient;
     private final ProviderResolver providerResolver;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     private static final String UUID_PATTERN = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
 
@@ -48,13 +49,13 @@ public class ReferenceResolver {
         if (node.isObject()) {
             ObjectNode obj = (ObjectNode) node;
             if (obj.has("reference")) {
-                String ref = obj.path("reference").asText("");
+                String ref = obj.path("reference").asString("");
                 String resolved = resolveReference(ref, mappingStore);
                 if (resolved != null && !resolved.equals(ref)) {
                     obj.put("reference", resolved);
                 }
             }
-            Iterator<Map.Entry<String, JsonNode>> fields = obj.fields();
+            Iterator<Map.Entry<String, JsonNode>> fields = obj.properties().iterator();
             while (fields.hasNext()) {
                 walkAndResolve(fields.next().getValue(), mappingStore);
             }
@@ -142,7 +143,7 @@ public class ReferenceResolver {
             JsonNode root = objectMapper.readTree(response);
             JsonNode results = root.path("results");
             if (results.isArray() && !results.isEmpty()) {
-                String uuid = results.get(0).path("uuid").asText(null);
+                String uuid = results.get(0).path("uuid").asString(null);
                 if (uuid != null) {
                     log.debug("Resolved {} reference '{}' → '{}'", resourceType, identifier, uuid);
                     return uuid;

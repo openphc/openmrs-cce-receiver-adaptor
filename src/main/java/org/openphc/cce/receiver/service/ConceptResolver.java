@@ -1,8 +1,9 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.openphc.cce.receiver.exception.ResourceTransformException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,7 +20,7 @@ public class ConceptResolver {
     private static final Logger log = LoggerFactory.getLogger(ConceptResolver.class);
     private static final String NOT_FOUND = "__NOT_FOUND__";
     private final RestClient restClient;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
     private final ConcurrentHashMap<String, String> cache = new ConcurrentHashMap<>();
 
     private static final Map<String, String> SYSTEM_TO_SOURCE = Map.ofEntries(
@@ -61,8 +62,8 @@ public class ConceptResolver {
         }
 
         for (JsonNode coding : codingArray) {
-            String system = coding.path("system").asText("");
-            String code = coding.path("code").asText("");
+            String system = coding.path("system").asString("");
+            String code = coding.path("code").asString("");
 
             if (code.isEmpty()) continue;
 
@@ -115,9 +116,9 @@ public class ConceptResolver {
 
             // Only accept exact match on display name
             for (JsonNode result : results) {
-                String display = result.path("display").asText("");
+                String display = result.path("display").asString("");
                 if (display.equalsIgnoreCase(name)) {
-                    String uuid = result.path("uuid").asText(null);
+                    String uuid = result.path("uuid").asString(null);
                     cache.put(cacheKey, uuid);
                     return uuid;
                 }
@@ -166,7 +167,7 @@ public class ConceptResolver {
         JsonNode codingArray = codeableConcept.path("coding");
         if (codingArray.isArray()) {
             for (JsonNode coding : codingArray) {
-                String display = coding.path("display").asText("");
+                String display = coding.path("display").asString("");
                 if (!display.isBlank()) {
                     String uuid = searchConceptByName(display);
                     if (uuid != null) {
@@ -177,7 +178,7 @@ public class ConceptResolver {
             }
         }
         // Try text field
-        String text = codeableConcept.path("text").asText("");
+        String text = codeableConcept.path("text").asString("");
         if (!text.isBlank()) {
             String uuid = searchConceptByName(text);
             if (uuid != null) {
@@ -215,7 +216,7 @@ public class ConceptResolver {
                     .body(String.class);
 
             JsonNode root = objectMapper.readTree(response);
-            return root.path("uuid").asText(null);
+            return root.path("uuid").asString(null);
         } catch (Exception e) {
             throw new ResourceTransformException(
                     "Native concept UUID '" + code + "' not found in OpenMRS");
@@ -230,7 +231,7 @@ public class ConceptResolver {
                     .body(String.class);
 
             JsonNode root = objectMapper.readTree(response);
-            return root.path("uuid").asText(null);
+            return root.path("uuid").asString(null);
         } catch (Exception e) {
             log.debug("UUID '{}' not found as concept in OpenMRS", uuid);
             return null;
@@ -244,12 +245,12 @@ public class ConceptResolver {
         JsonNode codingArray = codeableConcept.path("coding");
         if (codingArray.isArray()) {
             for (JsonNode coding : codingArray) {
-                String display = coding.path("display").asText("");
+                String display = coding.path("display").asString("");
                 if (!display.isBlank() && name == null) name = display;
             }
         }
         if (name == null || name.isBlank()) {
-            name = codeableConcept.path("text").asText("");
+            name = codeableConcept.path("text").asString("");
         }
         if (name.isBlank()) return null;
 
@@ -299,7 +300,7 @@ public class ConceptResolver {
                     .body(String.class);
 
             JsonNode root = objectMapper.readTree(response);
-            String uuid = root.path("uuid").asText(null);
+            String uuid = root.path("uuid").asString(null);
             if (uuid != null) {
                 log.info("Auto-created concept '{}' with UUID: {}", name, uuid);
                 cache.put(nameKey(name), uuid);
@@ -330,7 +331,7 @@ public class ConceptResolver {
             JsonNode root = objectMapper.readTree(response);
             JsonNode results = root.path("results");
             if (results.isArray() && !results.isEmpty()) {
-                String uuid = results.get(0).path("uuid").asText(null);
+                String uuid = results.get(0).path("uuid").asString(null);
                 cache.put(cacheKey, uuid);
                 return uuid;
             }

@@ -1,8 +1,9 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.openphc.cce.receiver.config.DiscoveredConfig;
 import org.openphc.cce.receiver.config.ReferralProperties;
 import org.slf4j.Logger;
@@ -33,7 +34,7 @@ public class VisitManager {
     private final DiscoveredConfig discoveredConfig;
     private final ReferralProperties referralProperties;
     private final PatientProvisioner patientProvisioner;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     public VisitManager(@Qualifier("openmrsRestClient") RestClient restClient,
                         DiscoveredConfig discoveredConfig,
@@ -84,7 +85,7 @@ public class VisitManager {
         // Check if encounter already set
         JsonNode encounterRef = orderNode.path("encounter");
         if (!encounterRef.isMissingNode()) {
-            String ref = encounterRef.path("reference").asText("");
+            String ref = encounterRef.path("reference").asString("");
             if (!ref.isBlank()) return null; // already has encounter
         }
 
@@ -118,7 +119,7 @@ public class VisitManager {
             JsonNode root = objectMapper.readTree(response);
             JsonNode results = root.path("results");
             if (results.isArray() && !results.isEmpty()) {
-                String uuid = results.get(0).path("uuid").asText(null);
+                String uuid = results.get(0).path("uuid").asString(null);
                 log.debug("Found active visit for patient {}: {}", patientUuid, uuid);
                 return uuid;
             }
@@ -150,7 +151,7 @@ public class VisitManager {
                     .body(String.class);
 
             JsonNode root = objectMapper.readTree(response);
-            String uuid = root.path("uuid").asText(null);
+            String uuid = root.path("uuid").asString(null);
             log.info("Created new Visit for patient {}: {}", patientUuid, uuid);
             return uuid;
         } catch (Exception e) {
@@ -187,7 +188,7 @@ public class VisitManager {
                     .body(String.class);
 
             JsonNode root = objectMapper.readTree(response);
-            String uuid = root.path("uuid").asText(null);
+            String uuid = root.path("uuid").asString(null);
             log.info("Created encounter for standalone order: {}", uuid);
             return uuid;
         } catch (Exception e) {
@@ -204,9 +205,9 @@ public class VisitManager {
     private String extractPatientUuid(ObjectNode node) {
         // Phase 1: collect candidate identifiers and run lookup-only resolution.
         String refCandidate = null;
-        String ref = node.path("subject").path("reference").asText("");
+        String ref = node.path("subject").path("reference").asString("");
         if (ref.isBlank()) {
-            ref = node.path("patient").path("reference").asText("");
+            ref = node.path("patient").path("reference").asString("");
         }
         if (!ref.isBlank()) {
             String[] parts = ref.split("/");
@@ -224,11 +225,11 @@ public class VisitManager {
             identifier = node.path("patient").path("identifier");
         }
         if (!identifier.isMissingNode()) {
-            String idValue = identifier.path("value").asText("");
+            String idValue = identifier.path("value").asString("");
             if (!idValue.isBlank()) {
                 if (isUuid(idValue)) return idValue;
                 idCandidate = idValue;
-                idSystem = identifier.path("system").asText("");
+                idSystem = identifier.path("system").asString("");
                 String resolved = patientProvisioner.lookup(idCandidate);
                 if (resolved != null) return resolved;
             }
@@ -251,7 +252,7 @@ public class VisitManager {
 
     private String extractStartDatetime(ObjectNode node) {
         // Try period.start from encounter
-        String start = node.path("period").path("start").asText("");
+        String start = node.path("period").path("start").asString("");
         if (!start.isBlank()) return start;
 
         // Fallback to current time
@@ -321,7 +322,7 @@ public class VisitManager {
                     .body(visitPayload.toString())
                     .retrieve()
                     .body(String.class);
-            String uuid = objectMapper.readTree(response).path("uuid").asText(null);
+            String uuid = objectMapper.readTree(response).path("uuid").asString(null);
             log.info("Created closed Referral Intake visit for patient {}: {}", patientUuid, uuid);
             return uuid;
         } catch (Exception e) {
@@ -351,13 +352,13 @@ public class VisitManager {
                         .retrieve()
                         .body(String.class));
                 for (JsonNode tag : location.path("tags")) {
-                    if (VISIT_LOCATION_TAG.equalsIgnoreCase(tag.path("display").asText())) {
+                    if (VISIT_LOCATION_TAG.equalsIgnoreCase(tag.path("display").asString())) {
                         resolvedVisitLocationUuid = current;
                         log.info("Referral visits are held at visit location {} (department {})", current, departmentUuid);
                         return current;
                     }
                 }
-                current = location.path("parentLocation").path("uuid").asText(null);
+                current = location.path("parentLocation").path("uuid").asString(null);
             }
         } catch (Exception e) {
             log.warn("Failed to resolve the visit location of {}: {}", departmentUuid, e.getMessage());
@@ -376,7 +377,7 @@ public class VisitManager {
                     .body(String.class);
             JsonNode results = objectMapper.readTree(response).path("results");
             if (results.isArray() && !results.isEmpty()) {
-                return results.get(0).path("uuid").asText(null);
+                return results.get(0).path("uuid").asString(null);
             }
         } catch (Exception e) {
             log.warn("Failed to search active visits for patient {}: {}", patientUuid, e.getMessage());
@@ -403,8 +404,8 @@ public class VisitManager {
                     .retrieve()
                     .body(String.class)).path("results");
             for (JsonNode visitType : results) {
-                if (name.equalsIgnoreCase(visitType.path("name").asText(""))) {
-                    resolvedIntakeVisitTypeUuid = visitType.path("uuid").asText(null);
+                if (name.equalsIgnoreCase(visitType.path("name").asString(""))) {
+                    resolvedIntakeVisitTypeUuid = visitType.path("uuid").asString(null);
                     log.info("Discovered '{}' visit type: {}", name, resolvedIntakeVisitTypeUuid);
                     return resolvedIntakeVisitTypeUuid;
                 }
@@ -427,7 +428,7 @@ public class VisitManager {
                     .uri("/visittype")
                     .body(payload.toString())
                     .retrieve()
-                    .body(String.class)).path("uuid").asText(null);
+                    .body(String.class)).path("uuid").asString(null);
             if (uuid == null) return null;
 
             restClient.delete()
@@ -464,7 +465,7 @@ public class VisitManager {
                     .body(String.class);
 
             JsonNode root = objectMapper.readTree(response);
-            String uuid = root.path("uuid").asText(null);
+            String uuid = root.path("uuid").asString(null);
             log.info("Created Referral In encounter {} for patient {} on visit {}",
                     uuid, patientUuid, visitUuid != null ? visitUuid : "<none>");
             return uuid;

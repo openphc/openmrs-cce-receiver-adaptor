@@ -1,9 +1,10 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.openphc.cce.receiver.config.DiscoveredConfig;
 import org.openphc.cce.receiver.config.OpenMrsProperties;
 import org.slf4j.Logger;
@@ -23,7 +24,7 @@ public class PatientIdentifierEnricher {
     private final RestClient restClient;
     private final DiscoveredConfig discoveredConfig;
     private final OpenMrsProperties properties;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     public PatientIdentifierEnricher(@Qualifier("openmrsRestClient") RestClient restClient,
                                      DiscoveredConfig discoveredConfig,
@@ -75,7 +76,7 @@ public class PatientIdentifierEnricher {
             JsonNode root = objectMapper.readTree(response);
             JsonNode identifiers = root.path("identifiers");
             if (identifiers.isArray() && !identifiers.isEmpty()) {
-                return identifiers.get(0).asText(null);
+                return identifiers.get(0).asString(null);
             }
             return null;
         } catch (Exception e) {
@@ -119,12 +120,12 @@ public class PatientIdentifierEnricher {
             JsonNode typeNode = idNode.path("type");
             if (typeNode.isMissingNode()) continue;
 
-            String typeText = typeNode.path("text").asText("");
+            String typeText = typeNode.path("text").asString("");
             if (typeText.isEmpty()) {
                 // Try coding display
                 JsonNode coding = typeNode.path("coding");
                 if (coding.isArray() && !coding.isEmpty()) {
-                    typeText = coding.get(0).path("display").asText("");
+                    typeText = coding.get(0).path("display").asString("");
                 }
             }
 
@@ -153,7 +154,7 @@ public class PatientIdentifierEnricher {
             JsonNode root = objectMapper.readTree(response);
             JsonNode results = root.path("results");
             if (results.isArray() && !results.isEmpty()) {
-                return results.get(0).path("uuid").asText(null);
+                return results.get(0).path("uuid").asString(null);
             }
 
             // Create new
@@ -171,7 +172,7 @@ public class PatientIdentifierEnricher {
                     .body(String.class);
 
             root = objectMapper.readTree(response);
-            return root.path("uuid").asText(null);
+            return root.path("uuid").asString(null);
         } catch (Exception e) {
             log.warn("Failed to find or create identifier type '{}': {}", typeName, e.getMessage());
             return null;

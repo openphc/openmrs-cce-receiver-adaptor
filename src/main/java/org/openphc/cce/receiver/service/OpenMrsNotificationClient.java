@@ -1,8 +1,9 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.openphc.cce.receiver.config.NotificationProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,7 +40,7 @@ public class OpenMrsNotificationClient {
 
     private final RestClient restClient;
     private final NotificationProperties props;
-    private final ObjectMapper om = new ObjectMapper();
+    private final ObjectMapper om = JsonMapper.builder().build();
 
     /** (sourceKey -> emittedAtMillis) memo for short-window dedupe across retries. */
     private final ConcurrentHashMap<String, Long> dedupe = new ConcurrentHashMap<>();
@@ -93,7 +94,7 @@ public class OpenMrsNotificationClient {
             String alertUuid = null;
             try {
                 JsonNode root = om.readTree(response == null ? "{}" : response);
-                alertUuid = root.path("uuid").asText(null);
+                alertUuid = root.path("uuid").asString(null);
             } catch (Exception ignored) {
                 // best-effort — uuid is informational only
             }

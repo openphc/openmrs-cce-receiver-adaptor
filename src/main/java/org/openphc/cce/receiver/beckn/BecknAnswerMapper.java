@@ -86,7 +86,7 @@ public class BecknAnswerMapper {
                 yield Answer.rejected(write, reason(results, serviceRequestId,
                         "the ServiceRequest was not written"));
             }
-            case UNPROCESSABLE_ENTITY -> Answer.rejected(write, reason(results, serviceRequestId,
+            case UNPROCESSABLE_CONTENT -> Answer.rejected(write, reason(results, serviceRequestId,
                     "the referral could not be written"));
             default -> Answer.unavailable(write);
         };

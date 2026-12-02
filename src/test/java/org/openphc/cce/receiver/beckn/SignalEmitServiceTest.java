@@ -1,7 +1,8 @@
 package org.openphc.cce.receiver.beckn;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.openphc.cce.receiver.config.BecknProperties;
@@ -18,7 +19,7 @@ import static org.openphc.cce.receiver.beckn.SygnalTestMessages.*;
 /** The answers that need a broken executor or notifier. */
 class SignalEmitServiceTest {
 
-    private static final ObjectMapper OM = new ObjectMapper();
+    private static final ObjectMapper OM = JsonMapper.builder().build();
     private static final BecknProperties PROPS = new BecknProperties(true, null,
             new BecknProperties.Self(SELF_ID, null, null, null), null, null, new BecknProperties.Cce(CCE_ID));
 
@@ -36,9 +37,9 @@ class SignalEmitServiceTest {
         }).handle(signalEmit());
 
         assertThat(answer.getStatusCode().value()).isEqualTo(503);
-        assertThat(answer.getBody().at("/message/status").asText()).isEqualTo("NACK");
-        assertThat(answer.getBody().at("/message/messageId").asText()).isEqualTo(DELIVERY_ID);
-        assertThat(answer.getBody().at("/message/error/code").asText()).isEqualTo("NET_INTERNAL_ERROR");
+        assertThat(answer.getBody().at("/message/status").asString()).isEqualTo("NACK");
+        assertThat(answer.getBody().at("/message/messageId").asString()).isEqualTo(DELIVERY_ID);
+        assertThat(answer.getBody().at("/message/error/code").asString()).isEqualTo("NET_INTERNAL_ERROR");
         assertThat(meters.counter("openmrs.beckn.care.alerts", "result", "dropped").count()).isEqualTo(1);
     }
 
@@ -48,7 +49,7 @@ class SignalEmitServiceTest {
         ResponseEntity<JsonNode> answer = service(Runnable::run).handle(signalEmit());
 
         assertThat(answer.getStatusCode().value()).isEqualTo(200);
-        assertThat(answer.getBody().at("/message/status").asText()).isEqualTo("ACK");
+        assertThat(answer.getBody().at("/message/status").asString()).isEqualTo("ACK");
         assertThat(meters.counter("openmrs.beckn.care.alerts", "result", "not-notified").count()).isEqualTo(1);
     }
 
@@ -59,7 +60,7 @@ class SignalEmitServiceTest {
         }).handle(signalEmit());
 
         assertThat(answer.getStatusCode().value()).isEqualTo(500);
-        assertThat(answer.getBody().at("/message/error/code").asText()).isEqualTo("NET_INTERNAL_ERROR");
-        assertThat(answer.getBody().at("/message/messageId").asText()).isEqualTo(DELIVERY_ID);
+        assertThat(answer.getBody().at("/message/error/code").asString()).isEqualTo("NET_INTERNAL_ERROR");
+        assertThat(answer.getBody().at("/message/messageId").asString()).isEqualTo(DELIVERY_ID);
     }
 }

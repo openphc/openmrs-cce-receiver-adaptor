@@ -2,6 +2,7 @@ package org.openphc.cce.receiver.config;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -9,7 +10,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BecknConfigTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withUserConfiguration(BecknConfig.class);
+            .withUserConfiguration(BecknConfig.class)
+            // The onix client writes JSON with the app's mapper; Boot provides it in the real app.
+            .withBean(JsonMapper.class, () -> JsonMapper.builder().build());
 
     private static final String[] COMPLETE = {
             "receiver.beckn.enabled=true",

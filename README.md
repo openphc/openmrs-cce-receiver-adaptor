@@ -7,9 +7,10 @@ A Spring Boot middleware that receives FHIR R4 payloads (Bundles or standalone r
 | Component | Version |
 |-----------|---------|
 | Java | 21 |
-| Spring Boot | 3.4.1 |
-| HAPI FHIR | 7.4.0 (R4) |
-| Gradle | Wrapper (Groovy DSL) |
+| Spring Boot | 4.2.0 |
+| HAPI FHIR | 9.0.0 (R4) |
+| Jackson | 3 (`tools.jackson`), with Jackson 3's own defaults (see [architecture §4](docs/architecture.md#4-technology-stack)) |
+| Gradle | 9.9.3 wrapper (Groovy DSL) |
 
 
 ## Architecture
@@ -190,7 +191,7 @@ src/main/java/org/openphc/cce/receiver/
 │   ├── RestClientConfig.java          # REST + FHIR RestClient beans
 │   ├── SecurityConfig.java            # Inbound API auth
 │   ├── OAuth2TokenProvider.java       # Outbound OAuth2 token cache
-│   ├── RetryConfig.java               # Spring Retry configuration
+│   ├── RetryConfig.java               # Turns on @Retryable (Spring Framework)
 │   └── FhirConfig.java               # HAPI FHIR context (inbound parsing)
 ├── controller/
 │   ├── InboundResourceController.java # POST /api/v1/openmrs/fhir

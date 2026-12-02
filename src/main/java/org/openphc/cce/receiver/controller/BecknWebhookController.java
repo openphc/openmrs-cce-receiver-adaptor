@@ -1,6 +1,6 @@
 package org.openphc.cce.receiver.controller;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.openphc.cce.receiver.beckn.BecknCallbackService;
 import org.openphc.cce.receiver.beckn.BecknReferralService;
 import org.openphc.cce.receiver.beckn.ConditionalOnBecknEnabled;

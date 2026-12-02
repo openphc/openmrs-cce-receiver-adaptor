@@ -11,7 +11,7 @@ import org.openphc.cce.receiver.service.OpenMrsNotificationClient.NotificationPa
 import org.openphc.cce.receiver.service.OpenMrsRestClient;
 import org.openphc.cce.receiver.service.RecipientResolver;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;

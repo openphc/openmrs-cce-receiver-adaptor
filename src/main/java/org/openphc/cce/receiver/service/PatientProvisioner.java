@@ -1,9 +1,10 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.openphc.cce.receiver.config.DiscoveredConfig;
 import org.openphc.cce.receiver.config.OpenMrsConfigDiscovery;
 import org.slf4j.Logger;
@@ -50,7 +51,7 @@ public class PatientProvisioner {
     private final DiscoveredConfig discoveredConfig;
     private final OpenMrsConfigDiscovery configDiscovery;
     private final SpicePatientLookup spicePatientLookup;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
     private final String placeholderIdentifierTypeName;
 
     public PatientProvisioner(@Qualifier("openmrsRestClient") RestClient restClient,
@@ -167,7 +168,7 @@ public class PatientProvisioner {
                     .body(payload.toString())
                     .retrieve()
                     .body(String.class);
-            String uuid = objectMapper.readTree(response).path("uuid").asText(null);
+            String uuid = objectMapper.readTree(response).path("uuid").asString(null);
             log.info("Auto-created placeholder patient {} for identifier '{}' (system='{}')",
                     uuid, identifierValue, identifierSystem);
             return uuid;
@@ -238,7 +239,7 @@ public class PatientProvisioner {
                     .body("{}")
                     .retrieve()
                     .body(String.class);
-            return objectMapper.readTree(response).path("identifier").asText(null);
+            return objectMapper.readTree(response).path("identifier").asString(null);
         } catch (Exception e) {
             log.error("Failed to generate OpenMRS ID for placeholder patient: {}", e.getMessage());
             return null;
@@ -255,9 +256,9 @@ public class PatientProvisioner {
             if (results.isArray()) {
                 String primaryTypeName = discoveredConfig.getIdentifierTypeName();
                 for (JsonNode source : results) {
-                    String typeDisplay = source.path("identifierType").path("display").asText("");
+                    String typeDisplay = source.path("identifierType").path("display").asString("");
                     if (primaryTypeName != null && typeDisplay.equalsIgnoreCase(primaryTypeName)) {
-                        String uuid = source.path("uuid").asText(null);
+                        String uuid = source.path("uuid").asString(null);
                         if (uuid != null) {
                             discoveredConfig.setIdgenSourceUuid(uuid);
                             log.info("Discovered idgen source for '{}': {}", primaryTypeName, uuid);

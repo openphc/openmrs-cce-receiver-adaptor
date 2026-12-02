@@ -1,6 +1,6 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -48,7 +48,7 @@ public class RequiredFieldEnricher {
             period.put("start", now);
         } else {
             ObjectNode period = (ObjectNode) node.get("period");
-            if (period.path("start").isMissingNode() || period.path("start").asText("").isBlank()) {
+            if (period.path("start").isMissingNode() || period.path("start").asString("").isBlank()) {
                 period.put("start", now);
             }
         }
@@ -119,7 +119,7 @@ public class RequiredFieldEnricher {
     }
 
     private void setIfMissing(ObjectNode node, String field, String value) {
-        if (node.path(field).isMissingNode() || node.path(field).asText("").isBlank()) {
+        if (node.path(field).isMissingNode() || node.path(field).asString("").isBlank()) {
             node.put(field, value);
             log.debug("Auto-filled missing field '{}' with '{}'", field, value);
         }

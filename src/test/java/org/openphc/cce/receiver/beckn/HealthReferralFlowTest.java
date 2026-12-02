@@ -1,7 +1,8 @@
 package org.openphc.cce.receiver.beckn;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
@@ -15,7 +16,7 @@ import org.openphc.cce.receiver.model.RoutingResult;
 import org.openphc.cce.receiver.service.InboundProcessingService;
 import org.openphc.cce.receiver.service.OpenMrsRestClient;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -66,7 +67,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class HealthReferralFlowTest {
 
     private static final WireMockServer ONIX = new WireMockServer(options().dynamicPort());
-    private static final ObjectMapper OM = new ObjectMapper();
+    private static final ObjectMapper OM = JsonMapper.builder().build();
     private static final String ABHA = "07006101343534";
 
     static {
@@ -226,19 +227,19 @@ class HealthReferralFlowTest {
         List<JsonNode> sent = callbacks("on_select", 1);
         assertThat(sent).hasSize(1);
         JsonNode m = sent.get(0);
-        assertThat(m.at("/context/action").asText()).isEqualTo("on_select");
-        assertThat(m.at("/context/bapId").asText()).isEqualTo(BAP_ID);
-        assertThat(m.at("/context/bapUri").asText()).isEqualTo("https://spice.example.org/bap/receiver");
-        assertThat(m.at("/context/bppId").asText()).isEqualTo(BPP_ID);
-        assertThat(m.at("/context/transactionId").asText()).isEqualTo(TRANSACTION_ID);
-        assertThat(m.at("/context/messageId").asText()).isEqualTo(MESSAGE_ID);
-        assertThat(m.at("/context/networkId").asText()).isEqualTo("net-from-request");
-        assertThat(m.at("/message/contract/id").asText()).isEqualTo(id);
-        assertThat(m.at("/message/contract/status/code").asText()).isEqualTo("DRAFT");
-        assertThat(m.at("/message/contract/commitments/0/status/descriptor/code").asText()).isEqualTo("DRAFT");
-        assertThat(m.at("/message/contract/contractAttributes/lifecycleState").asText()).isEqualTo("DRAFT");
-        assertThat(m.at("/message/contract/contractAttributes/coordinationId").asText()).isEqualTo(id);
-        assertThat(m.at("/message/contract/participants/1/descriptor/name").asText()).isEqualTo("Rajesh dhoni");
+        assertThat(m.at("/context/action").asString()).isEqualTo("on_select");
+        assertThat(m.at("/context/bapId").asString()).isEqualTo(BAP_ID);
+        assertThat(m.at("/context/bapUri").asString()).isEqualTo("https://spice.example.org/bap/receiver");
+        assertThat(m.at("/context/bppId").asString()).isEqualTo(BPP_ID);
+        assertThat(m.at("/context/transactionId").asString()).isEqualTo(TRANSACTION_ID);
+        assertThat(m.at("/context/messageId").asString()).isEqualTo(MESSAGE_ID);
+        assertThat(m.at("/context/networkId").asString()).isEqualTo("net-from-request");
+        assertThat(m.at("/message/contract/id").asString()).isEqualTo(id);
+        assertThat(m.at("/message/contract/status/code").asString()).isEqualTo("DRAFT");
+        assertThat(m.at("/message/contract/commitments/0/status/descriptor/code").asString()).isEqualTo("DRAFT");
+        assertThat(m.at("/message/contract/contractAttributes/lifecycleState").asString()).isEqualTo("DRAFT");
+        assertThat(m.at("/message/contract/contractAttributes/coordinationId").asString()).isEqualTo(id);
+        assertThat(m.at("/message/contract/participants/1/descriptor/name").asString()).isEqualTo("Rajesh dhoni");
         verify(processingService, never()).process(any(), any(), any());
     }
 
@@ -248,8 +249,8 @@ class HealthReferralFlowTest {
 
         List<JsonNode> sent = callbacks("on_init", 1);
         assertThat(sent).hasSize(1);
-        assertThat(sent.get(0).at("/context/action").asText()).isEqualTo("on_init");
-        assertThat(sent.get(0).at("/message/contract/contractAttributes/lifecycleState").asText()).isEqualTo("DRAFT");
+        assertThat(sent.get(0).at("/context/action").asString()).isEqualTo("on_init");
+        assertThat(sent.get(0).at("/message/contract/contractAttributes/lifecycleState").asString()).isEqualTo("DRAFT");
         verify(processingService, never()).process(any(), any(), any());
     }
 
@@ -265,37 +266,37 @@ class HealthReferralFlowTest {
         ArgumentCaptor<String> bundle = ArgumentCaptor.forClass(String.class);
         verify(processingService).process(bundle.capture(), eq(MESSAGE_ID), eq(BAP_ID));
         JsonNode b = OM.readTree(bundle.getValue());
-        assertThat(b.at("/type").asText()).isEqualTo("transaction");
+        assertThat(b.at("/type").asString()).isEqualTo("transaction");
 
         JsonNode patient = b.at("/entry/0/resource");
-        assertThat(patient.at("/resourceType").asText()).isEqualTo("Patient");
-        assertThat(patient.at("/id").asText()).isEqualTo(ABHA);
-        assertThat(b.at("/entry/0/fullUrl").asText()).isEqualTo("Patient/" + ABHA);
-        assertThat(patient.at("/identifier/0/system").asText()).isEqualTo("ABHA");
-        assertThat(patient.at("/identifier/0/value").asText()).isEqualTo(ABHA);
-        assertThat(patient.at("/identifier/0/type/text").asText()).isEqualTo("national-id");
-        assertThat(patient.at("/name/0/given/0").asText()).isEqualTo("Rajesh");
-        assertThat(patient.at("/name/0/family").asText()).isEqualTo("dhoni");
-        assertThat(patient.at("/gender").asText()).isEqualTo("unknown");
-        assertThat(patient.at("/birthDate").asText()).isEqualTo("1970-01-01");
+        assertThat(patient.at("/resourceType").asString()).isEqualTo("Patient");
+        assertThat(patient.at("/id").asString()).isEqualTo(ABHA);
+        assertThat(b.at("/entry/0/fullUrl").asString()).isEqualTo("Patient/" + ABHA);
+        assertThat(patient.at("/identifier/0/system").asString()).isEqualTo("ABHA");
+        assertThat(patient.at("/identifier/0/value").asString()).isEqualTo(ABHA);
+        assertThat(patient.at("/identifier/0/type/text").asString()).isEqualTo("national-id");
+        assertThat(patient.at("/name/0/given/0").asString()).isEqualTo("Rajesh");
+        assertThat(patient.at("/name/0/family").asString()).isEqualTo("dhoni");
+        assertThat(patient.at("/gender").asString()).isEqualTo("unknown");
+        assertThat(patient.at("/birthDate").asString()).isEqualTo("1970-01-01");
 
         JsonNode sr = b.at("/entry/1/resource");
-        assertThat(sr.at("/resourceType").asText()).isEqualTo("ServiceRequest");
-        assertThat(sr.at("/id").asText()).isEqualTo(id);
-        assertThat(sr.at("/identifier/0/system").asText()).isEqualTo(HealthReferralMapper.COORDINATION_ID_SYSTEM);
-        assertThat(sr.at("/identifier/0/value").asText()).isEqualTo(id);
-        assertThat(sr.at("/identifier/1/value").asText()).isEqualTo("Consultation");
-        assertThat(sr.at("/category/0/coding/0/code").asText()).isEqualTo("3457005");
-        assertThat(sr.at("/priority").asText()).isEqualTo("urgent");
-        assertThat(sr.at("/status").asText()).isEqualTo("active");
-        assertThat(sr.at("/intent").asText()).isEqualTo("order");
-        assertThat(sr.at("/subject/reference").asText()).isEqualTo("Patient/" + ABHA);
-        assertThat(sr.at("/subject/identifier/value").asText()).isEqualTo(ABHA);
-        assertThat(sr.at("/authoredOn").asText()).isEqualTo("2026-11-18T12:37:24Z");
-        assertThat(sr.at("/patientInstruction").asText()).isEqualTo("High BP - ANC Visit 1");
-        assertThat(sr.at("/performer/0/reference").asText()).isEqualTo("Practitioner/HFR-ASHA-MH-1234");
-        assertThat(sr.at("/performer/0/display").asText()).isEqualTo("Priya Devi");
-        assertThat(sr.at("/note/0/text").asText())
+        assertThat(sr.at("/resourceType").asString()).isEqualTo("ServiceRequest");
+        assertThat(sr.at("/id").asString()).isEqualTo(id);
+        assertThat(sr.at("/identifier/0/system").asString()).isEqualTo(HealthReferralMapper.COORDINATION_ID_SYSTEM);
+        assertThat(sr.at("/identifier/0/value").asString()).isEqualTo(id);
+        assertThat(sr.at("/identifier/1/value").asString()).isEqualTo("Consultation");
+        assertThat(sr.at("/category/0/coding/0/code").asString()).isEqualTo("3457005");
+        assertThat(sr.at("/priority").asString()).isEqualTo("urgent");
+        assertThat(sr.at("/status").asString()).isEqualTo("active");
+        assertThat(sr.at("/intent").asString()).isEqualTo("order");
+        assertThat(sr.at("/subject/reference").asString()).isEqualTo("Patient/" + ABHA);
+        assertThat(sr.at("/subject/identifier/value").asString()).isEqualTo(ABHA);
+        assertThat(sr.at("/authoredOn").asString()).isEqualTo("2026-11-18T12:37:24Z");
+        assertThat(sr.at("/patientInstruction").asString()).isEqualTo("High BP - ANC Visit 1");
+        assertThat(sr.at("/performer/0/reference").asString()).isEqualTo("Practitioner/HFR-ASHA-MH-1234");
+        assertThat(sr.at("/performer/0/display").asString()).isEqualTo("Priya Devi");
+        assertThat(sr.at("/note/0/text").asString())
                 .contains("Procedures: ANTENATAL_CHECKUP, BP_MEASUREMENT")
                 .contains("Scheme: Ayushman Bharat PM-JAY")
                 .contains("Referred by: Priya Devi (FIELD_WORKER)");
@@ -303,10 +304,10 @@ class HealthReferralFlowTest {
         List<JsonNode> sent = callbacks("on_confirm", 1);
         assertThat(sent).hasSize(1);
         JsonNode m = sent.get(0);
-        assertThat(m.at("/context/action").asText()).isEqualTo("on_confirm");
-        assertThat(m.at("/message/contract/status/code").asText()).isEqualTo("ACTIVE");
-        assertThat(m.at("/message/contract/contractAttributes/lifecycleState").asText()).isEqualTo("ACTIVE");
-        assertThat(m.at("/message/contract/id").asText()).isEqualTo(id);
+        assertThat(m.at("/context/action").asString()).isEqualTo("on_confirm");
+        assertThat(m.at("/message/contract/status/code").asString()).isEqualTo("ACTIVE");
+        assertThat(m.at("/message/contract/contractAttributes/lifecycleState").asString()).isEqualTo("ACTIVE");
+        assertThat(m.at("/message/contract/id").asString()).isEqualTo(id);
     }
 
     @Test
@@ -380,12 +381,12 @@ class HealthReferralFlowTest {
         List<JsonNode> sent = callbacks("on_status", 1);
         assertThat(sent).hasSize(1);
         JsonNode m = sent.get(0);
-        assertThat(m.at("/context/action").asText()).isEqualTo("on_status");
-        assertThat(m.at("/message/contract/status/code").asText()).isEqualTo("COMPLETE");
-        assertThat(m.at("/message/contract/contractAttributes/lifecycleState").asText()).isEqualTo("CLOSED");
+        assertThat(m.at("/context/action").asString()).isEqualTo("on_status");
+        assertThat(m.at("/message/contract/status/code").asString()).isEqualTo("COMPLETE");
+        assertThat(m.at("/message/contract/contractAttributes/lifecycleState").asString()).isEqualTo("CLOSED");
         // The confirmed contract is echoed, not the sparse status request.
-        assertThat(m.at("/message/contract/participants/1/descriptor/name").asText()).isEqualTo("Rajesh dhoni");
-        assertThat(m.at("/message/contract/contractAttributes/targetCriteria/serviceCategory/code").asText())
+        assertThat(m.at("/message/contract/participants/1/descriptor/name").asString()).isEqualTo("Rajesh dhoni");
+        assertThat(m.at("/message/contract/contractAttributes/targetCriteria/serviceCategory/code").asString())
                 .isEqualTo("CONSULTATION");
     }
 
@@ -402,12 +403,12 @@ class HealthReferralFlowTest {
         List<JsonNode> sent = callbacks("on_status", 1);
         assertThat(sent).hasSize(1);
         JsonNode m = sent.get(0);
-        assertThat(m.at("/message/contract/status/code").asText()).isEqualTo("ACTIVE");
-        assertThat(m.at("/message/contract/contractAttributes/lifecycleState").asText()).isEqualTo("ACTIVE");
+        assertThat(m.at("/message/contract/status/code").asString()).isEqualTo("ACTIVE");
+        assertThat(m.at("/message/contract/contractAttributes/lifecycleState").asString()).isEqualTo("ACTIVE");
         // A minimal request gets what the schemas require: a commitment and targetCriteria.
-        assertThat(m.at("/message/contract/commitments/0/id").asText()).isNotBlank();
+        assertThat(m.at("/message/contract/commitments/0/id").asString()).isNotBlank();
         assertThat(m.at("/message/contract/contractAttributes/targetCriteria").isObject()).isTrue();
-        assertThat(m.at("/message/contract/id").asText()).isEqualTo(id);
+        assertThat(m.at("/message/contract/id").asString()).isEqualTo(id);
     }
 
     @Test

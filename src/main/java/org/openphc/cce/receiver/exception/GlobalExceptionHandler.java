@@ -29,7 +29,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResourceTransformException.class)
     public ResponseEntity<Map<String, Object>> handleResourceTransformException(ResourceTransformException ex) {
         log.error("Resource transform error: {}", ex.getMessage());
-        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(Map.of(
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(Map.of(
                 "error", "TRANSFORM_ERROR",
                 "message", ex.getMessage(),
                 "timestamp", Instant.now().toString()

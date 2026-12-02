@@ -5,7 +5,7 @@
 | Requirement | Version |
 |-------------|---------|
 | Java | 21 LTS |
-| Gradle | 8.x (wrapper included) |
+| Gradle | 9.x (wrapper included) |
 | Docker | 24.x+ (for containerized deployment) |
 | OpenMRS | O3 with `fhir2` and `webservices.rest` modules |
 | OpenMRS Modules | `idgen` (for identifier generation discovery) |

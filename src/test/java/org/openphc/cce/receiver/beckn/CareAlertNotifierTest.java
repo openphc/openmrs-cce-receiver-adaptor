@@ -1,7 +1,8 @@
 package org.openphc.cce.receiver.beckn;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -24,7 +25,7 @@ import static org.mockito.Mockito.when;
 
 class CareAlertNotifierTest {
 
-    private static final ObjectMapper OM = new ObjectMapper();
+    private static final ObjectMapper OM = JsonMapper.builder().build();
 
     /** context.messageId of the requests. CCE sets it to the delivery id, as it does message.id. */
     static final String MESSAGE_ID = "7a7a7a7a-0000-4000-8000-000000000002";

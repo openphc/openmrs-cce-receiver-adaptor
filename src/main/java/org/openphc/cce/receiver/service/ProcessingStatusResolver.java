@@ -36,7 +36,7 @@ public class ProcessingStatusResolver {
             return HttpStatus.SERVICE_UNAVAILABLE;
         }
         // All failed due to validation / mapping issues — non-retryable.
-        return HttpStatus.UNPROCESSABLE_ENTITY;
+        return HttpStatus.UNPROCESSABLE_CONTENT;
     }
 
     public boolean hasRetryableFailure(ProcessingResponse response) {

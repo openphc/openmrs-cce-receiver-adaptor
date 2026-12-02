@@ -1,6 +1,6 @@
 package org.openphc.cce.receiver.controller;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.openphc.cce.receiver.beckn.ConditionalOnBecknEnabled;
 import org.openphc.cce.receiver.beckn.SignalEmitService;
 import org.springframework.http.MediaType;

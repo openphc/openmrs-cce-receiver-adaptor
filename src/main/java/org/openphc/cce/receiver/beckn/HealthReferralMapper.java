@@ -1,9 +1,9 @@
 package org.openphc.cce.receiver.beckn;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.openphc.cce.receiver.config.BecknProperties;
 import org.springframework.stereotype.Component;
 
@@ -330,7 +330,7 @@ public class HealthReferralMapper {
         StringJoiner j = new StringJoiner(", ");
         if (array.isArray()) {
             array.forEach(v -> {
-                if (v.isTextual() && !v.asText().isBlank()) j.add(v.asText());
+                if (v.isString() && !v.asString().isBlank()) j.add(v.asString());
             });
         }
         return j.toString();

@@ -1,7 +1,8 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.openphc.cce.receiver.config.SpiceProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,7 +31,7 @@ public class SpicePatientLookup {
 
     private final SpiceProperties properties;
     private final RestClient fhirClient;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     public SpicePatientLookup(SpiceProperties properties) {
         this.properties = properties;
@@ -108,12 +109,12 @@ public class SpicePatientLookup {
     private JsonNode pickResource(JsonNode bundle, String identifierValue) {
         if (bundle == null || bundle.isMissingNode() || bundle.isNull()) return null;
         String wanted = properties.lookupResource();
-        if (wanted.equals(bundle.path("resourceType").asText(""))) return bundle;
+        if (wanted.equals(bundle.path("resourceType").asString(""))) return bundle;
         JsonNode entries = bundle.path("entry");
         if (entries.isArray() && !entries.isEmpty()) {
-            for (Iterator<JsonNode> it = entries.elements(); it.hasNext(); ) {
+            for (Iterator<JsonNode> it = entries.values().iterator(); it.hasNext(); ) {
                 JsonNode resource = it.next().path("resource");
-                if (wanted.equals(resource.path("resourceType").asText(""))) return resource;
+                if (wanted.equals(resource.path("resourceType").asString(""))) return resource;
             }
         }
         log.debug("No {} resource in SPICE bundle for identifier '{}'", wanted, identifierValue);
@@ -128,10 +129,10 @@ public class SpicePatientLookup {
             JsonNode name = names.get(0);
             JsonNode givenArr = name.path("given");
             if (givenArr.isArray() && !givenArr.isEmpty()) {
-                given = givenArr.get(0).asText(null);
+                given = givenArr.get(0).asString(null);
             }
-            family = name.path("family").asText(null);
-            String text = name.path("text").asText(null);
+            family = name.path("family").asString(null);
+            String text = name.path("text").asString(null);
             // SPICE often only populates name.text — split it into given/family
             // so the placeholder OpenMRS patient gets a sensible first name.
             if (text != null && !text.isBlank()) {
@@ -145,8 +146,8 @@ public class SpicePatientLookup {
                 }
             }
         }
-        String gender = patient.path("gender").asText(null);
-        String birthDate = patient.path("birthDate").asText(null);
+        String gender = patient.path("gender").asString(null);
+        String birthDate = patient.path("birthDate").asString(null);
         return new Demographics(given, family, gender, birthDate);
     }
 

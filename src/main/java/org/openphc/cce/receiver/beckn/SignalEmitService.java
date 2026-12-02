@@ -1,7 +1,7 @@
 package org.openphc.cce.receiver.beckn;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.openphc.cce.receiver.config.BecknConfig;
 import org.openphc.cce.receiver.config.BecknProperties;
 import org.slf4j.Logger;

@@ -1,6 +1,6 @@
 package org.openphc.cce.receiver.beckn;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.openphc.cce.receiver.config.BecknConfig;
 import org.openphc.cce.receiver.model.ProcessingResponse;
 import org.openphc.cce.receiver.model.RoutingResult;

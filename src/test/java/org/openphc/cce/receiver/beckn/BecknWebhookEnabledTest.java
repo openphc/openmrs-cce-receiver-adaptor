@@ -1,7 +1,8 @@
 package org.openphc.cce.receiver.beckn;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
@@ -17,7 +18,7 @@ import org.openphc.cce.receiver.model.ProcessingResponse;
 import org.openphc.cce.receiver.model.RoutingResult;
 import org.openphc.cce.receiver.service.InboundProcessingService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -79,13 +80,16 @@ class BecknWebhookEnabledTest {
         ONIX.stop();
     }
 
-    private static final ObjectMapper OM = new ObjectMapper();
+    private static final ObjectMapper OM = JsonMapper.builder().build();
 
     @Autowired
     MockMvc mvc;
 
     @Autowired
     MeterRegistry meters;
+
+    @Autowired
+    tools.jackson.databind.json.JsonMapper appMapper;
 
     @MockitoBean
     InboundProcessingService processingService;
@@ -176,20 +180,20 @@ class BecknWebhookEnabledTest {
         assertThat(sent).hasSize(1);
         JsonNode m = OM.readTree(sent.get(0).getBodyAsString());
         JsonNode ctx = m.path("context");
-        assertThat(ctx.path("action").asText()).isEqualTo("on_update");
-        assertThat(ctx.path("messageId").asText()).isEqualTo(MESSAGE_ID);
-        assertThat(ctx.path("transactionId").asText()).isEqualTo(TRANSACTION_ID);
-        assertThat(ctx.path("bapId").asText()).isEqualTo(BAP_ID);
-        assertThat(ctx.path("bapUri").asText()).isEqualTo("https://spice.example.org/bap/receiver");
-        assertThat(ctx.path("bppId").asText()).isEqualTo(BPP_ID);
-        assertThat(ctx.path("bppUri").asText()).isEqualTo("https://openmrs.example.org/bpp/receiver");
-        assertThat(ctx.path("networkId").asText()).isEqualTo("net-from-settings");
+        assertThat(ctx.path("action").asString()).isEqualTo("on_update");
+        assertThat(ctx.path("messageId").asString()).isEqualTo(MESSAGE_ID);
+        assertThat(ctx.path("transactionId").asString()).isEqualTo(TRANSACTION_ID);
+        assertThat(ctx.path("bapId").asString()).isEqualTo(BAP_ID);
+        assertThat(ctx.path("bapUri").asString()).isEqualTo("https://spice.example.org/bap/receiver");
+        assertThat(ctx.path("bppId").asString()).isEqualTo(BPP_ID);
+        assertThat(ctx.path("bppUri").asString()).isEqualTo("https://openmrs.example.org/bpp/receiver");
+        assertThat(ctx.path("networkId").asString()).isEqualTo("net-from-settings");
         JsonNode contract = m.path("message").path("contract");
-        assertThat(contract.path("id").asText()).isEqualTo(CONTRACT_ID);
-        assertThat(contract.path("commitments").get(0).path("id").asText()).isEqualTo("referral");
+        assertThat(contract.path("id").asString()).isEqualTo(CONTRACT_ID);
+        assertThat(contract.path("commitments").get(0).path("id").asString()).isEqualTo("referral");
         assertThat(contract.path("performance")).hasSize(1);
-        assertThat(contract.path("performance").get(0).path("id").asText()).isEqualTo(SR_PERFORMANCE_ID);
-        assertThat(contract.path("performance").get(0).path("status").path("code").asText()).isEqualTo("ACCEPTED");
+        assertThat(contract.path("performance").get(0).path("id").asString()).isEqualTo(SR_PERFORMANCE_ID);
+        assertThat(contract.path("performance").get(0).path("status").path("code").asString()).isEqualTo("ACCEPTED");
 
         assertThat(count("openmrs.beckn.messages.received", "action", "update", "result", "ack")).isEqualTo(before + 1);
         long until = System.currentTimeMillis() + 2000;
@@ -200,12 +204,23 @@ class BecknWebhookEnabledTest {
     }
 
     @Test
+    void on_update_is_sent_as_the_app_mapper_writes_it() throws Exception {
+        writePathAnswers(srCreated());
+        assertAck(bpp("update", referral(srEntry())));
+        String raw = onUpdatesReceived(1).get(0).getBodyAsString();
+        // A JSON object (not a JSON string around one), written by the app's mapper, in the order
+        // the adaptor builds it (not sorted).
+        assertThat(OM.readTree(raw).isObject()).isTrue();
+        assertThat(raw).isEqualTo(appMapper.writeValueAsString(OM.readTree(raw))).startsWith("{\"context\":{");
+    }
+
+    @Test
     void on_update_copies_the_request_network_id() throws Exception {
         writePathAnswers(srCreated());
         assertAck(bpp("update", message("update", CONTRACT_ID, "\"networkId\":\"net-from-request\"", srEntry())));
         List<LoggedRequest> sent = onUpdatesReceived(1);
         assertThat(sent).hasSize(1);
-        assertThat(OM.readTree(sent.get(0).getBodyAsString()).path("context").path("networkId").asText())
+        assertThat(OM.readTree(sent.get(0).getBodyAsString()).path("context").path("networkId").asString())
                 .isEqualTo("net-from-request");
     }
 
@@ -223,7 +238,7 @@ class BecknWebhookEnabledTest {
         List<LoggedRequest> sent = onUpdatesReceived(1);
         assertThat(sent).hasSize(1);
         assertThat(OM.readTree(sent.get(0).getBodyAsString())
-                .at("/message/contract/performance/0/status/code").asText()).isEqualTo("ACCEPTED");
+                .at("/message/contract/performance/0/status/code").asString()).isEqualTo("ACCEPTED");
     }
 
     @Test
@@ -290,9 +305,9 @@ class BecknWebhookEnabledTest {
         List<LoggedRequest> sent = onUpdatesReceived(1);
         assertThat(sent).hasSize(1);
         JsonNode onUpdate = OM.readTree(sent.get(0).getBodyAsString());
-        assertThat(onUpdate.path("message").path("contract").path("id").asText())
+        assertThat(onUpdate.path("message").path("contract").path("id").asString())
                 .isEqualTo("spice-chosen-contract");
-        assertThat(onUpdate.path("context").path("transactionId").asText()).isEqualTo(TRANSACTION_ID);
+        assertThat(onUpdate.path("context").path("transactionId").asString()).isEqualTo(TRANSACTION_ID);
     }
 
     @Test
@@ -359,15 +374,15 @@ class BecknWebhookEnabledTest {
         ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
         verify(processingService).process(payload.capture(), eq(MESSAGE_ID), eq(BAP_ID));
         JsonNode bundle = OM.readTree(payload.getValue());
-        assertThat(bundle.path("resourceType").asText()).isEqualTo("Bundle");
-        assertThat(bundle.path("type").asText()).isEqualTo("transaction");
+        assertThat(bundle.path("resourceType").asString()).isEqualTo("Bundle");
+        assertThat(bundle.path("type").asString()).isEqualTo("transaction");
         JsonNode entries = bundle.path("entry");
         assertThat(entries).hasSize(2);
-        assertThat(entries.get(0).path("fullUrl").asText()).isEqualTo("Patient/1198503150001234");
-        assertThat(entries.get(0).path("request").path("method").asText()).isEqualTo("POST");
-        assertThat(entries.get(0).path("request").path("url").asText()).isEqualTo("Patient");
+        assertThat(entries.get(0).path("fullUrl").asString()).isEqualTo("Patient/1198503150001234");
+        assertThat(entries.get(0).path("request").path("method").asString()).isEqualTo("POST");
+        assertThat(entries.get(0).path("request").path("url").asString()).isEqualTo("Patient");
         assertThat(entries.get(0).path("resource")).isEqualTo(OM.readTree(PATIENT));
-        assertThat(entries.get(1).path("fullUrl").asText()).isEqualTo("ServiceRequest/1838");
+        assertThat(entries.get(1).path("fullUrl").asString()).isEqualTo("ServiceRequest/1838");
         assertThat(entries.get(1).path("resource")).isEqualTo(OM.readTree(SERVICE_REQUEST));
         onUpdatesReceived(1);
     }

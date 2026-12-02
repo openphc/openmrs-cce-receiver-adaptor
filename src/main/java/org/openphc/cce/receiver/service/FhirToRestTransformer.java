@@ -1,9 +1,10 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.openphc.cce.receiver.config.DiscoveredConfig;
 import org.openphc.cce.receiver.config.OpenMrsConfigDiscovery;
 import org.openphc.cce.receiver.exception.ResourceTransformException;
@@ -30,7 +31,7 @@ public class FhirToRestTransformer {
     private final OpenMrsConfigDiscovery configDiscovery;
     private final RestClient restClient;
     private final PatientProvisioner patientProvisioner;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
     private final ProviderResolver providerResolver;
 
     public FhirToRestTransformer(ConceptResolver conceptResolver,
@@ -74,33 +75,33 @@ public class FhirToRestTransformer {
             JsonNode name = nameArray.get(0);
             ObjectNode personName = objectMapper.createObjectNode();
             personName.put("givenName", name.path("given").isArray() && !name.path("given").isEmpty()
-                    ? name.path("given").get(0).asText("") : "");
+                    ? name.path("given").get(0).asString("") : "");
             // Fall back to text field or givenName when family is absent
-            String familyName = name.path("family").asText("");
+            String familyName = name.path("family").asString("");
             if (familyName.isBlank()) {
-                familyName = name.path("text").asText("");
+                familyName = name.path("text").asString("");
             }
             if (familyName.isBlank() && name.path("given").isArray() && name.path("given").size() > 1) {
-                familyName = name.path("given").get(1).asText("");
+                familyName = name.path("given").get(1).asString("");
             }
             if (familyName.isBlank()) {
                 familyName = "Unknown";
             }
             personName.put("familyName", familyName);
             if (name.path("given").isArray() && name.path("given").size() > 1) {
-                personName.put("middleName", name.path("given").get(1).asText(""));
+                personName.put("middleName", name.path("given").get(1).asString(""));
             }
             ObjectNode person = rest.putObject("person");
             person.putArray("names").add(personName);
 
             // Gender
-            String gender = fhir.path("gender").asText("");
+            String gender = fhir.path("gender").asString("");
             if (!gender.isEmpty()) {
                 person.put("gender", gender.substring(0, 1).toUpperCase());
             }
 
             // Birth date
-            String birthDate = fhir.path("birthDate").asText("");
+            String birthDate = fhir.path("birthDate").asString("");
             if (!birthDate.isEmpty()) {
                 person.put("birthdate", birthDate);
             }
@@ -112,15 +113,15 @@ public class FhirToRestTransformer {
                 for (JsonNode addr : addressArray) {
                     ObjectNode restAddr = objectMapper.createObjectNode();
                     String address1 = addr.path("line").isArray() && !addr.path("line").isEmpty()
-                            ? addr.path("line").get(0).asText("") : "";
+                            ? addr.path("line").get(0).asString("") : "";
                     if (address1.isBlank()) {
-                        address1 = addr.path("text").asText("");
+                        address1 = addr.path("text").asString("");
                     }
                     restAddr.put("address1", address1);
-                    restAddr.put("cityVillage", addr.path("city").asText(""));
-                    restAddr.put("stateProvince", addr.path("state").asText(""));
-                    restAddr.put("country", addr.path("country").asText(""));
-                    restAddr.put("postalCode", addr.path("postalCode").asText(""));
+                    restAddr.put("cityVillage", addr.path("city").asString(""));
+                    restAddr.put("stateProvince", addr.path("state").asString(""));
+                    restAddr.put("country", addr.path("country").asString(""));
+                    restAddr.put("postalCode", addr.path("postalCode").asString(""));
                     addresses.add(restAddr);
                 }
             }
@@ -130,8 +131,8 @@ public class FhirToRestTransformer {
             if (telecom.isArray()) {
                 ArrayNode attributes = person.putArray("attributes");
                 for (JsonNode contact : telecom) {
-                    String system = contact.path("system").asText("");
-                    String value = contact.path("value").asText("");
+                    String system = contact.path("system").asString("");
+                    String value = contact.path("value").asString("");
                     if ("phone".equals(system) && discoveredConfig.getPhoneNumberAttributeTypeUuid() != null) {
                         ObjectNode attr = objectMapper.createObjectNode();
                         attr.put("attributeType", discoveredConfig.getPhoneNumberAttributeTypeUuid());
@@ -156,7 +157,7 @@ public class FhirToRestTransformer {
 
         if (identifiers.isArray() && !identifiers.isEmpty()) {
             for (JsonNode id : identifiers) {
-                String value = id.path("value").asText(id.path("identifier").asText(""));
+                String value = id.path("value").asString(id.path("identifier").asString(""));
                 if (value.isBlank()) continue;
 
                 ObjectNode restId = objectMapper.createObjectNode();
@@ -168,14 +169,14 @@ public class FhirToRestTransformer {
                 // 1. Explicit identifierType.uuid (pre-resolved)
                 JsonNode idType = id.path("identifierType");
                 if (!idType.isMissingNode() && idType.has("uuid")) {
-                    typeUuid = idType.path("uuid").asText(null);
+                    typeUuid = idType.path("uuid").asString(null);
                 }
 
                 // 2. FHIR type.coding[0].code (may contain UUID or type name)
                 if (typeUuid == null) {
                     JsonNode typeCoding = id.path("type").path("coding");
                     if (typeCoding.isArray() && !typeCoding.isEmpty()) {
-                        String code = typeCoding.get(0).path("code").asText("");
+                        String code = typeCoding.get(0).path("code").asString("");
                         if (!code.isBlank()) {
                             // Check if it's a UUID already in the cache
                             if (isUuid(code)) {
@@ -189,7 +190,7 @@ public class FhirToRestTransformer {
 
                 // 3. FHIR type.text (identifier type name)
                 if (typeUuid == null) {
-                    String typeText = id.path("type").path("text").asText("");
+                    String typeText = id.path("type").path("text").asString("");
                     if (!typeText.isBlank()) {
                         typeUuid = configDiscovery.ensureIdentifierTypeExists(typeText);
                     }
@@ -197,7 +198,7 @@ public class FhirToRestTransformer {
 
                 // 4. FHIR system URI → extract type name from last path segment → ensure type exists
                 if (typeUuid == null) {
-                    String system = id.path("system").asText("");
+                    String system = id.path("system").asString("");
                     if (!system.isBlank()) {
                         String typeName = extractTypeNameFromSystem(system);
                         if (typeName != null) {
@@ -218,13 +219,13 @@ public class FhirToRestTransformer {
                 }
 
                 // Preferred: "official" use → preferred
-                restId.put("preferred", "official".equalsIgnoreCase(id.path("use").asText("")));
+                restId.put("preferred", "official".equalsIgnoreCase(id.path("use").asString("")));
 
                 // Location: use identifier-level location or fall back to configured location
                 JsonNode location = id.path("location");
                 String locUuid = null;
                 if (!location.isMissingNode() && location.has("uuid")) {
-                    locUuid = location.path("uuid").asText();
+                    locUuid = location.path("uuid").asString();
                 } else if (discoveredConfig.getLocationUuid() != null) {
                     locUuid = discoveredConfig.getLocationUuid();
                 }
@@ -259,11 +260,11 @@ public class FhirToRestTransformer {
         ObjectNode rest = objectMapper.createObjectNode();
 
         // Patient
-        String patientUuid = extractUuidFromReference(fhir.path("subject").path("reference").asText(""));
+        String patientUuid = extractUuidFromReference(fhir.path("subject").path("reference").asString(""));
         if (patientUuid != null) rest.put("patient", patientUuid);
 
         // Encounter datetime
-        String datetime = fhir.path("period").path("start").asText("");
+        String datetime = fhir.path("period").path("start").asString("");
         if (!datetime.isBlank()) rest.put("encounterDatetime", datetime);
 
         // Encounter type
@@ -279,14 +280,14 @@ public class FhirToRestTransformer {
         }
 
         // Visit
-        String visitUuid = fhir.path("visit").asText("");
+        String visitUuid = fhir.path("visit").asString("");
         if (!visitUuid.isBlank()) rest.put("visit", visitUuid);
 
         // Location
         JsonNode locationArray = fhir.path("location");
         if (locationArray.isArray() && !locationArray.isEmpty()) {
             String locUuid = extractUuidFromReference(
-                    locationArray.get(0).path("location").path("reference").asText(""));
+                    locationArray.get(0).path("location").path("reference").asString(""));
             if (locUuid != null) rest.put("location", locUuid);
         }
 
@@ -295,7 +296,7 @@ public class FhirToRestTransformer {
         if (participants.isArray()) {
             ArrayNode encounterProviders = rest.putArray("encounterProviders");
             for (JsonNode participant : participants) {
-                String providerRef = participant.path("individual").path("reference").asText("");
+                String providerRef = participant.path("individual").path("reference").asString("");
                 String providerUuid = extractUuidFromReference(providerRef);
                 if (providerUuid != null) {
                     ObjectNode ep = objectMapper.createObjectNode();
@@ -312,11 +313,11 @@ public class FhirToRestTransformer {
         ObjectNode rest = objectMapper.createObjectNode();
 
         // Person
-        String personUuid = extractUuidFromReference(fhir.path("subject").path("reference").asText(""));
+        String personUuid = extractUuidFromReference(fhir.path("subject").path("reference").asString(""));
         if (personUuid != null) rest.put("person", personUuid);
 
         // Encounter
-        String encounterUuid = extractUuidFromReference(fhir.path("encounter").path("reference").asText(""));
+        String encounterUuid = extractUuidFromReference(fhir.path("encounter").path("reference").asString(""));
         if (encounterUuid != null) rest.put("encounter", encounterUuid);
 
         // Concept
@@ -324,21 +325,21 @@ public class FhirToRestTransformer {
         if (conceptUuid != null) rest.put("concept", conceptUuid);
 
         // Observation datetime
-        String obsDatetime = fhir.path("effectiveDateTime").asText("");
+        String obsDatetime = fhir.path("effectiveDateTime").asString("");
         if (!obsDatetime.isBlank()) rest.put("obsDatetime", obsDatetime);
 
         // Value
         if (fhir.has("valueQuantity")) {
             rest.put("value", fhir.path("valueQuantity").path("value").asDouble());
         } else if (fhir.has("valueString")) {
-            rest.put("value", fhir.path("valueString").asText());
+            rest.put("value", fhir.path("valueString").asString());
         } else if (fhir.has("valueCodeableConcept")) {
             String valueUuid = conceptResolver.resolveConceptUuid(fhir.path("valueCodeableConcept"));
             if (valueUuid != null) rest.put("value", valueUuid);
         } else if (fhir.has("valueBoolean")) {
             rest.put("value", fhir.path("valueBoolean").asBoolean());
         } else if (fhir.has("valueDateTime")) {
-            rest.put("value", fhir.path("valueDateTime").asText());
+            rest.put("value", fhir.path("valueDateTime").asString());
         } else if (fhir.has("valueInteger")) {
             rest.put("value", fhir.path("valueInteger").asInt());
         }
@@ -358,7 +359,7 @@ public class FhirToRestTransformer {
                 if (comp.has("valueQuantity")) {
                     member.put("value", comp.path("valueQuantity").path("value").asDouble());
                 } else if (comp.has("valueString")) {
-                    member.put("value", comp.path("valueString").asText());
+                    member.put("value", comp.path("valueString").asString());
                 } else if (comp.has("valueCodeableConcept")) {
                     String valUuid = conceptResolver.resolveConceptUuid(comp.path("valueCodeableConcept"));
                     if (valUuid != null) member.put("value", valUuid);
@@ -373,7 +374,7 @@ public class FhirToRestTransformer {
     private TransformResult transformCondition(ObjectNode fhir) {
         ObjectNode rest = objectMapper.createObjectNode();
 
-        String patientUuid = extractUuidFromReference(fhir.path("subject").path("reference").asText(""));
+        String patientUuid = extractUuidFromReference(fhir.path("subject").path("reference").asString(""));
         if (patientUuid != null) rest.put("patient", patientUuid);
 
         String conceptUuid = conceptResolver.resolveConceptUuid(fhir.path("code"));
@@ -387,12 +388,12 @@ public class FhirToRestTransformer {
         if (!clinicalStatus.isMissingNode()) {
             JsonNode coding = clinicalStatus.path("coding");
             if (coding.isArray() && !coding.isEmpty()) {
-                rest.put("clinicalStatus", coding.get(0).path("code").asText("ACTIVE").toUpperCase());
+                rest.put("clinicalStatus", coding.get(0).path("code").asString("ACTIVE").toUpperCase());
             }
         }
 
         // Onset date
-        String onsetDate = fhir.path("onsetDateTime").asText("");
+        String onsetDate = fhir.path("onsetDateTime").asString("");
         if (!onsetDate.isBlank()) rest.put("onsetDate", onsetDate);
 
         return new TransformResult("/condition", rest.toString());
@@ -401,7 +402,7 @@ public class FhirToRestTransformer {
     private TransformResult transformAllergyIntolerance(ObjectNode fhir) {
         ObjectNode rest = objectMapper.createObjectNode();
 
-        String patientUuid = extractUuidFromReference(fhir.path("patient").path("reference").asText(""));
+        String patientUuid = extractUuidFromReference(fhir.path("patient").path("reference").asString(""));
         if (patientUuid != null) rest.put("patient", patientUuid);
 
         // Allergy coded allergen
@@ -410,7 +411,7 @@ public class FhirToRestTransformer {
         if (allergenUuid != null) {
             ObjectNode allergen = rest.putObject("allergen");
             allergen.put("allergenType", fhir.path("category").isArray() && !fhir.path("category").isEmpty()
-                    ? mapAllergyCategory(fhir.path("category").get(0).asText("")) : "DRUG");
+                    ? mapAllergyCategory(fhir.path("category").get(0).asString("")) : "DRUG");
             ObjectNode codedAllergen = allergen.putObject("codedAllergen");
             codedAllergen.put("uuid", allergenUuid);
         }
@@ -419,7 +420,7 @@ public class FhirToRestTransformer {
         JsonNode reactions = fhir.path("reaction");
         if (reactions.isArray() && !reactions.isEmpty()) {
             JsonNode firstReaction = reactions.get(0);
-            String severity = firstReaction.path("severity").asText("");
+            String severity = firstReaction.path("severity").asString("");
             if (!severity.isEmpty()) {
                 ObjectNode severityObj = rest.putObject("severity");
                 severityObj.put("uuid", mapAllergySeverity(severity));
@@ -464,8 +465,8 @@ public class FhirToRestTransformer {
         if (patientUuid != null) rest.put("patient", patientUuid);
 
         // Encounter — resolve UUID or create new one for the order
-        String encounterRef = fhir.path("encounter").path("reference").asText("");
-        String authoredOn = normalizeAuthoredOnToNotBeforeNow(fhir.path("authoredOn").asText(""));
+        String encounterRef = fhir.path("encounter").path("reference").asString("");
+        String authoredOn = normalizeAuthoredOnToNotBeforeNow(fhir.path("authoredOn").asString(""));
         String encounterUuid = resolveEncounterUuid(encounterRef, patientUuid, authoredOn);
         if (encounterUuid != null) rest.put("encounter", encounterUuid);
 
@@ -489,7 +490,7 @@ public class FhirToRestTransformer {
         if (ordererUuid != null) rest.put("orderer", ordererUuid);
 
         // Urgency — map FHIR priority to OpenMRS urgency
-        String priority = fhir.path("priority").asText("routine").toLowerCase();
+        String priority = fhir.path("priority").asString("routine").toLowerCase();
         String urgency = switch (priority) {
             case "urgent", "asap" -> "STAT";
             case "stat" -> "STAT";
@@ -504,11 +505,11 @@ public class FhirToRestTransformer {
         rest.put("careSetting", "OUTPATIENT");
 
         // Instructions — patientInstruction (preferred) or note[0].text
-        String instructions = fhir.path("patientInstruction").asText("");
+        String instructions = fhir.path("patientInstruction").asString("");
         if (instructions.isBlank()) {
             JsonNode notes = fhir.path("note");
             if (notes.isArray() && !notes.isEmpty()) {
-                instructions = notes.get(0).path("text").asText("");
+                instructions = notes.get(0).path("text").asString("");
             }
         }
         if (!instructions.isBlank()) rest.put("instructions", instructions);
@@ -524,7 +525,7 @@ public class FhirToRestTransformer {
 
     public String extractAccessionNumber(ObjectNode fhir) {
         // Prefer the source FHIR ServiceRequest id (cross-system reference)
-        String id = fhir.path("id").asText("");
+        String id = fhir.path("id").asString("");
         if (!id.isBlank() && !isUuid(id)) {
             return id;
         }
@@ -532,7 +533,7 @@ public class FhirToRestTransformer {
         JsonNode identifiers = fhir.path("identifier");
         if (identifiers.isArray()) {
             for (JsonNode ident : identifiers) {
-                String value = ident.path("value").asText("");
+                String value = ident.path("value").asString("");
                 if (!value.isBlank()) return value;
             }
         }
@@ -543,10 +544,10 @@ public class FhirToRestTransformer {
         ObjectNode rest = objectMapper.createObjectNode();
         rest.put("type", "drugorder");
 
-        String patientUuid = extractUuidFromReference(fhir.path("subject").path("reference").asText(""));
+        String patientUuid = extractUuidFromReference(fhir.path("subject").path("reference").asString(""));
         if (patientUuid != null) rest.put("patient", patientUuid);
 
-        String encounterUuid = extractUuidFromReference(fhir.path("encounter").path("reference").asText(""));
+        String encounterUuid = extractUuidFromReference(fhir.path("encounter").path("reference").asString(""));
         if (encounterUuid != null) rest.put("encounter", encounterUuid);
 
         // Drug concept
@@ -554,7 +555,7 @@ public class FhirToRestTransformer {
         if (conceptUuid != null) rest.put("concept", conceptUuid);
 
         // Drug reference
-        String drugRef = fhir.path("medicationReference").path("reference").asText("");
+        String drugRef = fhir.path("medicationReference").path("reference").asString("");
         String drugUuid = extractUuidFromReference(drugRef);
         if (drugUuid != null) rest.put("drug", drugUuid);
 
@@ -571,17 +572,17 @@ public class FhirToRestTransformer {
                 JsonNode dose = doseAndRate.get(0).path("doseQuantity");
                 if (!dose.isMissingNode()) {
                     rest.put("dose", dose.path("value").asDouble());
-                    rest.put("doseUnits", dose.path("unit").asText(""));
+                    rest.put("doseUnits", dose.path("unit").asString(""));
                 }
             }
             // Route
-            String route = dosage.path("route").path("text").asText("");
+            String route = dosage.path("route").path("text").asString("");
             if (!route.isBlank()) rest.put("route", route);
 
             // Frequency
             JsonNode timing = dosage.path("timing");
             if (!timing.isMissingNode()) {
-                rest.put("frequency", timing.path("code").path("text").asText(""));
+                rest.put("frequency", timing.path("code").path("text").asString(""));
             }
         }
 
@@ -591,7 +592,7 @@ public class FhirToRestTransformer {
             JsonNode duration = dispenseRequest.path("expectedSupplyDuration");
             if (!duration.isMissingNode()) {
                 rest.put("duration", duration.path("value").asInt());
-                rest.put("durationUnits", duration.path("unit").asText(""));
+                rest.put("durationUnits", duration.path("unit").asString(""));
             }
             JsonNode quantity = dispenseRequest.path("quantity");
             if (!quantity.isMissingNode()) {
@@ -600,11 +601,11 @@ public class FhirToRestTransformer {
         }
 
         // Authored on
-        String authoredOn = normalizeAuthoredOnToNotBeforeNow(fhir.path("authoredOn").asText(""));
+        String authoredOn = normalizeAuthoredOnToNotBeforeNow(fhir.path("authoredOn").asString(""));
         if (!authoredOn.isBlank()) rest.put("dateActivated", authoredOn);
 
         rest.put("careSetting", "OUTPATIENT");
-        String medPriority = fhir.path("priority").asText("routine").toLowerCase();
+        String medPriority = fhir.path("priority").asString("routine").toLowerCase();
         rest.put("urgency", (medPriority.equals("stat") || medPriority.equals("asap")
                 || medPriority.equals("urgent")) ? "STAT" : "ROUTINE");
 
@@ -614,18 +615,18 @@ public class FhirToRestTransformer {
     private TransformResult transformLocation(ObjectNode fhir) {
         ObjectNode rest = objectMapper.createObjectNode();
 
-        rest.put("name", fhir.path("name").asText(""));
-        String description = fhir.path("description").asText("");
+        rest.put("name", fhir.path("name").asString(""));
+        String description = fhir.path("description").asString("");
         if (!description.isBlank()) rest.put("description", description);
 
         JsonNode address = fhir.path("address");
         if (!address.isMissingNode()) {
             rest.put("address1", address.path("line").isArray() && !address.path("line").isEmpty()
-                    ? address.path("line").get(0).asText("") : "");
-            rest.put("cityVillage", address.path("city").asText(""));
-            rest.put("stateProvince", address.path("state").asText(""));
-            rest.put("country", address.path("country").asText(""));
-            rest.put("postalCode", address.path("postalCode").asText(""));
+                    ? address.path("line").get(0).asString("") : "");
+            rest.put("cityVillage", address.path("city").asString(""));
+            rest.put("stateProvince", address.path("state").asString(""));
+            rest.put("country", address.path("country").asString(""));
+            rest.put("postalCode", address.path("postalCode").asString(""));
         }
 
         return new TransformResult("/location", rest.toString());
@@ -641,8 +642,8 @@ public class FhirToRestTransformer {
             ObjectNode person = rest.putObject("person");
             ObjectNode personName = objectMapper.createObjectNode();
             personName.put("givenName", name.path("given").isArray() && !name.path("given").isEmpty()
-                    ? name.path("given").get(0).asText("") : "");
-            personName.put("familyName", name.path("family").asText(""));
+                    ? name.path("given").get(0).asString("") : "");
+            personName.put("familyName", name.path("family").asString(""));
             person.putArray("names").add(personName);
             person.put("gender", "M"); // Default, as FHIR Practitioner may not have gender
         }
@@ -650,7 +651,7 @@ public class FhirToRestTransformer {
         // Identifier
         JsonNode identifiers = fhir.path("identifier");
         if (identifiers.isArray() && !identifiers.isEmpty()) {
-            rest.put("identifier", identifiers.get(0).path("value").asText(""));
+            rest.put("identifier", identifiers.get(0).path("value").asString(""));
         }
 
         return new TransformResult("/provider", rest.toString());
@@ -661,9 +662,9 @@ public class FhirToRestTransformer {
 
         // Name from code.text or code.coding[0].display
         JsonNode code = fhir.path("code");
-        String name = code.path("text").asText("");
+        String name = code.path("text").asString("");
         if (name.isBlank() && code.path("coding").isArray() && !code.path("coding").isEmpty()) {
-            name = code.path("coding").get(0).path("display").asText("");
+            name = code.path("coding").get(0).path("display").asString("");
         }
         rest.put("name", name);
 
@@ -678,11 +679,11 @@ public class FhirToRestTransformer {
         ObjectNode rest = objectMapper.createObjectNode();
 
         // Person
-        String personUuid = extractUuidFromReference(fhir.path("patient").path("reference").asText(""));
+        String personUuid = extractUuidFromReference(fhir.path("patient").path("reference").asString(""));
         if (personUuid != null) rest.put("person", personUuid);
 
         // Encounter
-        String encounterUuid = extractUuidFromReference(fhir.path("encounter").path("reference").asText(""));
+        String encounterUuid = extractUuidFromReference(fhir.path("encounter").path("reference").asString(""));
         if (encounterUuid != null) rest.put("encounter", encounterUuid);
 
         // Vaccine concept (obs group concept)
@@ -690,7 +691,7 @@ public class FhirToRestTransformer {
         if (conceptUuid != null) rest.put("concept", conceptUuid);
 
         // Obs datetime
-        String obsDatetime = fhir.path("occurrenceDateTime").asText("");
+        String obsDatetime = fhir.path("occurrenceDateTime").asString("");
         if (!obsDatetime.isBlank()) rest.put("obsDatetime", obsDatetime);
 
         // Dose as group member
@@ -775,7 +776,7 @@ public class FhirToRestTransformer {
                     .body("{}")
                     .retrieve()
                     .body(String.class);
-            String generated = objectMapper.readTree(response).path("identifier").asText(null);
+            String generated = objectMapper.readTree(response).path("identifier").asString(null);
             return generated;
         } catch (Exception e) {
             log.error("Failed to generate OpenMRS ID via idgen: {}", e.getMessage());
@@ -793,9 +794,9 @@ public class FhirToRestTransformer {
             if (results.isArray()) {
                 String primaryTypeName = discoveredConfig.getIdentifierTypeName();
                 for (JsonNode source : results) {
-                    String typeDisplay = source.path("identifierType").path("display").asText("");
+                    String typeDisplay = source.path("identifierType").path("display").asString("");
                     if (typeDisplay.equalsIgnoreCase(primaryTypeName)) {
-                        String uuid = source.path("uuid").asText(null);
+                        String uuid = source.path("uuid").asString(null);
                         if (uuid != null) {
                             discoveredConfig.setIdgenSourceUuid(uuid);
                             log.info("Discovered idgen source for '{}': {}", primaryTypeName, uuid);
@@ -825,7 +826,7 @@ public class FhirToRestTransformer {
         // Phase 1: collect candidate identifiers and run lookup-only resolution
         // for both the literal reference and the FHIR identifier.
         String refCandidate = null;
-        String reference = subjectNode.path("reference").asText("");
+        String reference = subjectNode.path("reference").asString("");
         if (!reference.isBlank()) {
             String tail = extractUuidFromReference(reference);
             if (tail != null) {
@@ -840,10 +841,10 @@ public class FhirToRestTransformer {
         String idSystem = null;
         JsonNode identifier = subjectNode.path("identifier");
         if (!identifier.isMissingNode()) {
-            String idValue = identifier.path("value").asText("");
+            String idValue = identifier.path("value").asString("");
             if (!idValue.isBlank()) {
                 idCandidate = idValue;
-                idSystem = identifier.path("system").asText("");
+                idSystem = identifier.path("system").asString("");
                 String resolved = patientProvisioner.lookup(idCandidate);
                 if (resolved != null) return resolved;
             }
@@ -902,7 +903,7 @@ public class FhirToRestTransformer {
                     .body(String.class);
             JsonNode results = objectMapper.readTree(response).path("results");
             if (results.isArray() && !results.isEmpty()) {
-                return results.get(0).path("uuid").asText(null);
+                return results.get(0).path("uuid").asString(null);
             }
         } catch (Exception e) {
             log.debug("No active visit found for patient {}: {}", patientUuid, e.getMessage());
@@ -944,7 +945,7 @@ public class FhirToRestTransformer {
                     .body(objectMapper.writeValueAsString(payload))
                     .retrieve()
                     .body(String.class);
-            String uuid = objectMapper.readTree(response).path("uuid").asText(null);
+            String uuid = objectMapper.readTree(response).path("uuid").asString(null);
             log.info("Auto-created visit {} for patient {}", uuid, patientUuid);
             return uuid;
         } catch (Exception e) {
@@ -963,8 +964,8 @@ public class FhirToRestTransformer {
             if (results.isArray()) {
                 // Prefer "Facility Visit"
                 for (JsonNode vt : results) {
-                    if ("Facility Visit".equalsIgnoreCase(vt.path("name").asText(""))) {
-                        String uuid = vt.path("uuid").asText(null);
+                    if ("Facility Visit".equalsIgnoreCase(vt.path("name").asString(""))) {
+                        String uuid = vt.path("uuid").asString(null);
                         discoveredConfig.setVisitTypeUuid(uuid);
                         log.info("Discovered visit type 'Facility Visit': {}", uuid);
                         return uuid;
@@ -972,9 +973,9 @@ public class FhirToRestTransformer {
                 }
                 // Fall back to first available
                 if (!results.isEmpty()) {
-                    String uuid = results.get(0).path("uuid").asText(null);
+                    String uuid = results.get(0).path("uuid").asString(null);
                     discoveredConfig.setVisitTypeUuid(uuid);
-                    log.info("Discovered visit type '{}': {}", results.get(0).path("name").asText(""), uuid);
+                    log.info("Discovered visit type '{}': {}", results.get(0).path("name").asString(""), uuid);
                     return uuid;
                 }
             }
@@ -1025,7 +1026,7 @@ public class FhirToRestTransformer {
                     .retrieve()
                     .body(String.class);
 
-            String encUuid = objectMapper.readTree(response).path("uuid").asText(null);
+            String encUuid = objectMapper.readTree(response).path("uuid").asString(null);
             log.info("Auto-created encounter {} for order patient={} visit={}", encUuid, patientUuid, visitUuid);
             return encUuid;
         } catch (Exception e) {
@@ -1043,15 +1044,15 @@ public class FhirToRestTransformer {
     private String resolveEncounterType(JsonNode typeCodeableConcept) {
         JsonNode coding = typeCodeableConcept.path("coding");
         if (coding.isArray() && !coding.isEmpty()) {
-            String display = coding.get(0).path("display").asText("");
-            String code = coding.get(0).path("code").asText("");
+            String display = coding.get(0).path("display").asString("");
+            String code = coding.get(0).path("code").asString("");
             // Try to find in discovered config
             String uuid = discoveredConfig.getEncounterTypeCache().get(display);
             if (uuid != null) return uuid;
             uuid = discoveredConfig.getEncounterTypeCache().get(code);
             if (uuid != null) return uuid;
         }
-        String text = typeCodeableConcept.path("text").asText("");
+        String text = typeCodeableConcept.path("text").asString("");
         if (!text.isBlank()) {
             return discoveredConfig.getEncounterTypeCache().get(text);
         }
@@ -1074,8 +1075,8 @@ public class FhirToRestTransformer {
             JsonNode results = objectMapper.readTree(response).path("results");
             if (results.isArray()) {
                 for (JsonNode ot : results) {
-                    if ("Referral".equalsIgnoreCase(ot.path("name").asText(""))) {
-                        cachedReferralOrderTypeUuid = ot.path("uuid").asText(null);
+                    if ("Referral".equalsIgnoreCase(ot.path("name").asString(""))) {
+                        cachedReferralOrderTypeUuid = ot.path("uuid").asString(null);
                         log.info("Discovered Referral OrderType UUID: {}", cachedReferralOrderTypeUuid);
                         return cachedReferralOrderTypeUuid;
                     }
@@ -1108,7 +1109,7 @@ public class FhirToRestTransformer {
                     .retrieve()
                     .body(String.class);
 
-            String uuid = objectMapper.readTree(response).path("uuid").asText(null);
+            String uuid = objectMapper.readTree(response).path("uuid").asString(null);
             log.info("Auto-created 'Referral' OrderType with UUID: {}", uuid);
             return uuid;
         } catch (Exception e) {
@@ -1145,8 +1146,8 @@ public class FhirToRestTransformer {
         // 1. SPICE: requisition.ticket-type == medicalReview
         JsonNode requisition = fhir.path("requisition");
         if (!requisition.isMissingNode()) {
-            String system = requisition.path("system").asText("");
-            String value = requisition.path("value").asText("");
+            String system = requisition.path("system").asString("");
+            String value = requisition.path("value").asString("");
             if (system.endsWith("/ticket-type") && "medicalReview".equalsIgnoreCase(value)) {
                 log.debug("Detected referral via requisition.ticket-type=medicalReview");
                 return true;
@@ -1157,8 +1158,8 @@ public class FhirToRestTransformer {
         JsonNode identifiers = fhir.path("identifier");
         if (identifiers.isArray()) {
             for (JsonNode id : identifiers) {
-                String system = id.path("system").asText("");
-                String value = id.path("value").asText("");
+                String system = id.path("system").asString("");
+                String value = id.path("value").asString("");
                 if ((system.endsWith("/patient-status") || system.endsWith("/patient-current-status"))
                         && "Referred".equalsIgnoreCase(value)) {
                     log.debug("Detected referral via identifier patient-status=Referred");
@@ -1189,18 +1190,18 @@ public class FhirToRestTransformer {
 
     private boolean containsReferralKeyword(JsonNode codeableConcept) {
         if (codeableConcept == null || codeableConcept.isMissingNode()) return false;
-        String text = codeableConcept.path("text").asText("");
+        String text = codeableConcept.path("text").asString("");
         if (text.toLowerCase().contains("referral")) return true;
         JsonNode coding = codeableConcept.path("coding");
         if (coding.isArray()) {
             for (JsonNode c : coding) {
-                String code = c.path("code").asText("").toLowerCase();
-                String display = c.path("display").asText("").toLowerCase();
+                String code = c.path("code").asString("").toLowerCase();
+                String display = c.path("display").asString("").toLowerCase();
                 if (code.contains("referral") || display.contains("referral")) {
                     return true;
                 }
                 // SNOMED: 3457005 = Patient referral
-                if ("3457005".equals(c.path("code").asText(""))) return true;
+                if ("3457005".equals(c.path("code").asString(""))) return true;
             }
         }
         return false;
@@ -1212,9 +1213,9 @@ public class FhirToRestTransformer {
 
         String categoryName = null;
         for (JsonNode id : identifiers) {
-            String system = id.path("system").asText("");
+            String system = id.path("system").asString("");
             if (system.endsWith("/category")) {
-                categoryName = id.path("value").asText("");
+                categoryName = id.path("value").asString("");
                 if (!categoryName.isBlank()) {
                     String uuid = conceptResolver.searchConceptByName(categoryName);
                     if (uuid != null) return uuid;
@@ -1236,14 +1237,14 @@ public class FhirToRestTransformer {
         JsonNode performers = fhir.path("performer");
         if (performers.isArray()) {
             for (JsonNode performer : performers) {
-                String ref = performer.path("reference").asText("");
+                String ref = performer.path("reference").asString("");
                 if (ref.startsWith("Practitioner/")) {
                     String id = extractUuidFromReference(ref);
                     // ReferenceResolver already turned a mapped practitioner into its provider UUID
                     if (id != null && isUuid(id)) return id;
                     if (id != null) {
                         String providerUuid = providerResolver.findOrCreateExternal(
-                                id, performer.path("display").asText(null));
+                                id, performer.path("display").asString(null));
                         if (providerUuid != null) return providerUuid;
                     }
                 }
@@ -1251,7 +1252,7 @@ public class FhirToRestTransformer {
         }
 
         // Fallback to requester if it's a UUID
-        String requesterRef = fhir.path("requester").path("reference").asText("");
+        String requesterRef = fhir.path("requester").path("reference").asString("");
         if (!requesterRef.isBlank()) {
             String id = extractUuidFromReference(requesterRef);
             if (id != null && isUuid(id)) return id;

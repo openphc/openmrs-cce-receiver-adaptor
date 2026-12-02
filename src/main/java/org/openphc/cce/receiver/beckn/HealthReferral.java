@@ -1,6 +1,6 @@
 package org.openphc.cce.receiver.beckn;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 /**
  * One message of the health-referral flow ({@code select}, {@code init}, {@code confirm},

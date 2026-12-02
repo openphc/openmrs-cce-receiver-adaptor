@@ -234,14 +234,27 @@ sequenceDiagram
 | Concern | Technology | Version |
 |---------|------------|---------|
 | Language | Java | 21 (LTS) |
-| Framework | Spring Boot | 3.4.1 |
-| Build tool | Gradle (Groovy DSL) | 8.x |
-| FHIR library | HAPI FHIR (R4 structures) | 7.4.0 |
+| Framework | Spring Boot | 4.2.0 |
+| Build tool | Gradle (Groovy DSL) | 9.x |
+| FHIR library | HAPI FHIR (R4 structures) | 9.0.0 |
+| JSON | Jackson 3 (`tools.jackson`), with Jackson 3's own defaults | (Spring Boot managed) |
 | HTTP client | Spring `RestClient` | (Spring Boot managed) |
 | Security | Spring Security + OAuth2 Resource Server | (Spring Boot managed) |
-| Retry | Spring Retry + Spring Aspects | (Spring Boot managed) |
+| Retry | Spring Framework `@Retryable` (built in, no extra library) | (Spring Boot managed) |
 | Health & metrics | Spring Boot Actuator + Micrometer + Prometheus | |
-| Testing | JUnit 5, Mockito, WireMock | 3.9.2 |
+| Testing | JUnit 6, Mockito, WireMock | 3.13.2 |
+
+**JSON rules (Jackson 3's defaults).** The service reads every JSON body as a tree (`JsonNode`): the
+requests it receives and the answers from OpenMRS and the SPICE FHIR server. What this means:
+
+- Extra content after the JSON is rejected. Example: `{"resourceType":"Bundle"} x` is an error, not a Bundle.
+  - `POST /api/v1/openmrs/fhir`: HTTP 400 `FHIR_PARSING_ERROR`.
+  - Beckn webhooks: HTTP 400 `Nack` ("The body is not a JSON object").
+  - An OpenMRS answer with extra content can no longer be read. Each caller handles it as it handles any unreadable answer.
+- A `null` for a number or true/false field of a Java class is rejected. The service binds no JSON to
+  Java classes, so this does not affect it today.
+- Fields of a Java class are written in A-Z order. The service's answers are records, maps and trees,
+  so their field order does not change.
 
 ### 4.1 Key Gradle Dependencies
 
@@ -251,13 +264,11 @@ implementation "ca.uhn.hapi.fhir:hapi-fhir-base:${hapiFhirVersion}"
 implementation "ca.uhn.hapi.fhir:hapi-fhir-structures-r4:${hapiFhirVersion}"
 
 // Spring Boot starters
-implementation 'org.springframework.boot:spring-boot-starter-web'
+implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 implementation 'org.springframework.boot:spring-boot-starter-actuator'
 implementation 'org.springframework.boot:spring-boot-starter-validation'
 implementation 'org.springframework.boot:spring-boot-starter-security'
-implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
-implementation 'org.springframework.retry:spring-retry'
-implementation 'org.springframework:spring-aspects'
+implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
 
 // Metrics
 implementation 'io.micrometer:micrometer-registry-prometheus'
@@ -284,7 +295,7 @@ src/main/java/org/openphc/cce/receiver/
 │   ├── RestClientConfig.java                   # Two RestClient beans (REST + FHIR) with dual auth
 │   ├── SecurityConfig.java                     # Inbound API auth (disabled/Basic/JWT)
 │   ├── OAuth2TokenProvider.java                # Outbound OAuth2 Client Credentials token cache
-│   ├── RetryConfig.java                        # Spring Retry configuration
+│   ├── RetryConfig.java                        # Turns on @Retryable (Spring Framework)
 │   └── FhirConfig.java                         # Singleton FhirContext.forR4()
 ├── controller/
 │   └── InboundResourceController.java          # POST /api/v1/openmrs/fhir — main entry point
@@ -921,4 +932,4 @@ Separate from inbound. The adaptor authenticates to OpenMRS using credentials co
 | **O3-Aware** | Every Encounter gets a Visit; every identifier gets a location |
 | **Idempotent Creates** | Source-ID mapping detects re-sends |
 | **Dependency Ordering** | Resources sorted to ensure dependencies exist before dependents |
-| **Retry with Backoff** | 5xx errors retried 3 times with exponential backoff (1s, 2s, 4s) |
+| **Retry with Backoff** | A 5xx answer is retried. At most 3 calls in total, with waits of 1 s, then 2 s |

@@ -7,7 +7,7 @@ import org.openphc.cce.receiver.model.ProcessingResponse;
 import org.openphc.cce.receiver.model.RoutingResult;
 import org.openphc.cce.receiver.service.InboundProcessingService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
@@ -111,7 +111,7 @@ class BecknDisabledAndApiRegressionTest {
     @Test
     void all_failed_permanently_is_422() throws Exception {
         answers(RoutingResult.failure("ServiceRequest", "REST:/order", 400, "connection details invalid"));
-        postFhir().andExpect(status().isUnprocessableEntity());
+        postFhir().andExpect(status().isUnprocessableContent());
     }
 
     @Test
@@ -129,7 +129,7 @@ class BecknDisabledAndApiRegressionTest {
     @Test
     void status_zero_without_a_transport_hint_is_422() throws Exception {
         answers(RoutingResult.failure("ServiceRequest", "N/A", 0, "mapping failed"));
-        postFhir().andExpect(status().isUnprocessableEntity());
+        postFhir().andExpect(status().isUnprocessableContent());
     }
 
     @Test

@@ -1,6 +1,6 @@
 package org.openphc.cce.receiver.beckn;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.openphc.cce.receiver.service.OpenMrsNotificationClient;
 import org.openphc.cce.receiver.service.OpenMrsNotificationClient.NotificationPayload;
 import org.openphc.cce.receiver.service.OpenMrsRestClient;

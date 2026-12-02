@@ -1,6 +1,6 @@
 package org.openphc.cce.receiver.beckn;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -18,7 +18,7 @@ public final class Json {
     /** The text of a field, or an empty string when the field is missing or not text. */
     public static String text(JsonNode node, String field) {
         JsonNode v = node == null ? null : node.get(field);
-        return v != null && v.isTextual() ? v.asText() : "";
+        return v != null && v.isString() ? v.asString() : "";
     }
 
     /** The given id when it is a UUID, otherwise a new one (as cce-beckn-service does). */

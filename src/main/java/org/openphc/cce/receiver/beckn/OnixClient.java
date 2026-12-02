@@ -1,6 +1,6 @@
 package org.openphc.cce.receiver.beckn;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.openphc.cce.receiver.config.BecknConfig;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;

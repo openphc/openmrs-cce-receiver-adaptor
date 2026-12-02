@@ -1,8 +1,9 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.openphc.cce.receiver.config.ReferralProperties;
 import org.openphc.cce.receiver.model.ResourceEntry;
 import org.openphc.cce.receiver.model.RoutingResult;
@@ -17,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ResourceRouter {
 
     private static final Logger log = LoggerFactory.getLogger(ResourceRouter.class);
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     private final ReferenceResolver referenceResolver;
     private final ConceptResolver conceptResolver;
@@ -227,7 +228,7 @@ public class ResourceRouter {
                 body = "Patient " + label + " has been referred";
             }
 
-            String dedupeKey = "ServiceRequest:" + safe(resourceNode.path("id").asText(null));
+            String dedupeKey = "ServiceRequest:" + safe(resourceNode.path("id").asString(null));
 
             String severity = resolveSeverity(resourceNode);
 
@@ -256,7 +257,7 @@ public class ResourceRouter {
     }
 
     private String extractPatientUuid(ObjectNode resourceNode) {
-        String ref = resourceNode.path("subject").path("reference").asText("");
+        String ref = resourceNode.path("subject").path("reference").asString("");
         if (ref.isBlank()) return null;
         int slash = ref.lastIndexOf('/');
         String tail = slash >= 0 ? ref.substring(slash + 1) : ref;
@@ -266,7 +267,7 @@ public class ResourceRouter {
     private String shortPatientLabel(ObjectNode resourceNode, String patientUuid) {
         // Prefer a display label if upstream resolution set one; otherwise show
         // a truncated UUID so clinicians can correlate across UI surfaces.
-        String display = resourceNode.path("subject").path("display").asText(null);
+        String display = resourceNode.path("subject").path("display").asString(null);
         if (display != null && !display.isBlank()) return display;
         if (patientUuid != null && patientUuid.length() >= 8) return patientUuid.substring(0, 8);
         return null;
@@ -289,7 +290,7 @@ public class ResourceRouter {
         if (responseBody == null || responseBody.isBlank()) return null;
         try {
             String uuid = objectMapper.readTree(responseBody)
-                    .path("patient").path("uuid").asText(null);
+                    .path("patient").path("uuid").asString(null);
             return isUuid(uuid) ? uuid : null;
         } catch (Exception e) {
             return null;
@@ -305,7 +306,7 @@ public class ResourceRouter {
         if (responseBody == null || responseBody.isBlank()) return null;
         try {
             String display = objectMapper.readTree(responseBody)
-                    .path("patient").path("display").asText(null);
+                    .path("patient").path("display").asString(null);
             if (display == null || display.isBlank()) return null;
             int dash = display.indexOf(" - ");
             String name = dash >= 0 ? display.substring(dash + 3).trim() : display.trim();
@@ -330,7 +331,7 @@ public class ResourceRouter {
      */
     private String resolveSeverity(ObjectNode resourceNode) {
         String severity;
-        String priority = resourceNode.path("priority").asText("").toLowerCase();
+        String priority = resourceNode.path("priority").asString("").toLowerCase();
         severity = switch (priority) {
             case "stat", "asap" -> "CRITICAL";
             case "urgent" -> "WARNING";
@@ -348,13 +349,13 @@ public class ResourceRouter {
     }
 
     private boolean containsRiskKeyword(ObjectNode resourceNode) {
-        String instruction = resourceNode.path("patientInstruction").asText("").toLowerCase();
+        String instruction = resourceNode.path("patientInstruction").asString("").toLowerCase();
         if (matchesRisk(instruction)) return true;
 
         JsonNode identifiers = resourceNode.path("identifier");
         if (identifiers.isArray()) {
             for (JsonNode id : identifiers) {
-                if (matchesRisk(id.path("value").asText("").toLowerCase())) return true;
+                if (matchesRisk(id.path("value").asString("").toLowerCase())) return true;
             }
         }
         return false;
@@ -368,7 +369,7 @@ public class ResourceRouter {
         String payload = resourceNode.toString();
 
         // Check for existing resource by ID
-        String id = resourceNode.path("id").asText(null);
+        String id = resourceNode.path("id").asString(null);
         if (id != null && !id.isBlank()) {
             // For FHIR path, attempt update
             return openMrsFhirClient.update(resourceType, id, payload);
@@ -378,7 +379,7 @@ public class ResourceRouter {
     }
 
     private String resolveExistingUuid(ObjectNode resourceNode, String resourceType, ResourceEntry entry) {
-        String id = resourceNode.path("id").asText(null);
+        String id = resourceNode.path("id").asString(null);
         if (id == null || id.isBlank()) return null;
 
         // UUID pattern check
@@ -394,7 +395,7 @@ public class ResourceRouter {
             JsonNode identifiers = resourceNode.path("identifier");
             if (identifiers.isArray()) {
                 for (JsonNode idNode : identifiers) {
-                    String value = idNode.path("value").asText(idNode.path("identifier").asText(""));
+                    String value = idNode.path("value").asString(idNode.path("identifier").asString(""));
                     if (!value.isBlank()) {
                         String found = openMrsRestClient.searchByIdentifier("/patient", value);
                         if (found != null) return found;
@@ -425,7 +426,7 @@ public class ResourceRouter {
     private String extractId(String json) {
         try {
             JsonNode node = objectMapper.readTree(json);
-            return node.path("id").asText(null);
+            return node.path("id").asString(null);
         } catch (Exception e) {
             return null;
         }

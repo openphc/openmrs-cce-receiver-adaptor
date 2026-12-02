@@ -1,8 +1,9 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.openphc.cce.receiver.exception.FhirParsingException;
 import org.openphc.cce.receiver.model.ResourceEntry;
 import org.slf4j.Logger;
@@ -16,19 +17,19 @@ import java.util.List;
 public class BundleSplitter {
 
     private static final Logger log = LoggerFactory.getLogger(BundleSplitter.class);
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     public List<ResourceEntry> split(String payload) {
         try {
             JsonNode root = objectMapper.readTree(payload);
-            String resourceType = root.path("resourceType").asText("");
+            String resourceType = root.path("resourceType").asString("");
 
             if ("Bundle".equals(resourceType)) {
                 return splitBundle(root);
             } else {
                 return List.of(wrapStandalone(root, payload));
             }
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new FhirParsingException("Failed to parse payload as JSON: " + e.getMessage(), e);
         }
     }
@@ -49,9 +50,9 @@ public class BundleSplitter {
                 continue;
             }
 
-            String type = resource.path("resourceType").asText("");
-            String fullUrl = entry.path("fullUrl").asText(null);
-            String method = entry.path("request").path("method").asText("POST");
+            String type = resource.path("resourceType").asString("");
+            String fullUrl = entry.path("fullUrl").asString(null);
+            String method = entry.path("request").path("method").asString("POST");
             String resourceJson = resource.toString();
 
             entries.add(new ResourceEntry(type, resourceJson, method, fullUrl));
@@ -62,7 +63,7 @@ public class BundleSplitter {
     }
 
     private ResourceEntry wrapStandalone(JsonNode root, String originalJson) {
-        String type = root.path("resourceType").asText("");
+        String type = root.path("resourceType").asString("");
         return new ResourceEntry(type, originalJson, "POST", null);
     }
 }

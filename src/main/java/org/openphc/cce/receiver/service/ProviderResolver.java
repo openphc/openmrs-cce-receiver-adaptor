@@ -1,8 +1,9 @@
 package org.openphc.cce.receiver.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -32,7 +33,7 @@ public class ProviderResolver {
     private static final Logger log = LoggerFactory.getLogger(ProviderResolver.class);
 
     private final RestClient restClient;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
     private final String externalIdentifierPrefix;
     private final boolean autoCreateExternal;
     private final String fallbackProviderName;
@@ -105,9 +106,9 @@ public class ProviderResolver {
             JsonNode results = objectMapper.readTree(response).path("results");
             if (results.isArray()) {
                 for (JsonNode result : results) {
-                    if (identifier.equalsIgnoreCase(result.path("identifier").asText(""))
+                    if (identifier.equalsIgnoreCase(result.path("identifier").asString(""))
                             && !result.path("retired").asBoolean(false)) {
-                        String uuid = result.path("uuid").asText(null);
+                        String uuid = result.path("uuid").asString(null);
                         if (uuid != null) uuidByIdentifier.put(identifier, uuid);
                         return uuid;
                     }
@@ -131,7 +132,7 @@ public class ProviderResolver {
                     .uri("/person")
                     .body(personPayload.toString())
                     .retrieve()
-                    .body(String.class)).path("uuid").asText(null);
+                    .body(String.class)).path("uuid").asString(null);
             if (personUuid == null) {
                 log.error("Failed to create person for provider '{}'", identifier);
                 return null;
@@ -145,7 +146,7 @@ public class ProviderResolver {
                     .uri("/provider")
                     .body(providerPayload.toString())
                     .retrieve()
-                    .body(String.class)).path("uuid").asText(null);
+                    .body(String.class)).path("uuid").asString(null);
             if (uuid != null) uuidByIdentifier.put(identifier, uuid);
             return uuid;
         } catch (Exception e) {
