@@ -189,6 +189,13 @@ sequenceDiagram
     Ctrl-->>-CCE: 202 / 207 / 422 / 503
 ```
 
+> **Which failures are retried.** The caller retries 5xx, 408 and 429, and gives up on any other 4xx. So:
+> - **422** only for a failure that can never succeed. Examples: OpenMRS answered that it has no such concept, or it refused the resource (400 or 409 validation).
+> - **503** when OpenMRS is down or cannot be reached, or refuses the receiver's credentials (401 / 403). This holds for concept lookups and for the create or update itself.
+> - **408** when the request body was cut off (the connection broke or timed out while it was read).
+>
+> The full table is in [api-reference.md](api-reference.md#response-status-code-matrix).
+
 > **Notification side-effect.** After a successful `ServiceRequest → /order` create that the transformer recognises as a referral, `ResourceRouter.fireReferralNotification` resolves recipient user UUIDs via `RecipientResolver` (policy = `role` / `static` / `role-or-static`) and pushes a single `POST /ws/rest/v1/alert` per `ServiceRequest.id` (in-memory dedupe). The call is fire-and-forget and **never** fails the routing flow. See [openmrs-notification-integration.md](openmrs-notification-integration.md).
 
 ---
@@ -258,6 +265,8 @@ src/main/java/org/openphc/cce/receiver/
 │   ├── RestClientConfig.java                   # Two RestClient beans (REST + FHIR) with dual auth
 │   ├── SecurityConfig.java                     # Inbound API auth (disabled/Basic/JWT)
 │   ├── OAuth2TokenProvider.java                # Outbound OAuth2 Client Credentials token cache
+│   ├── OAuth2TokenResponse.java                # Reads access_token and expires_in from the token server's answer
+│   ├── BearerTokenInterceptor.java             # Adds the token; drops it when OpenMRS answers 401
 │   ├── RetryConfig.java                        # Turns on @Retryable (Spring Framework)
 │   └── FhirConfig.java                         # Singleton FhirContext.forR4()
 ├── controller/
@@ -274,6 +283,7 @@ src/main/java/org/openphc/cce/receiver/
 │   ├── OpenMrsFhirClient.java                  # FALLBACK: FHIR R4 client
 │   ├── SourceIdMappingStore.java               # Per-request Bundle cross-reference map
 │   ├── ConceptResolver.java                    # LOINC/SNOMED/CIEL/ICD-11/NPC → concept UUID
+│   ├── OpenMrsFailures.java                    # Did OpenMRS answer "no", or could it not answer?
 │   ├── ReferenceResolver.java                  # Resolves non-UUID references via REST search
 │   ├── PatientIdentifierEnricher.java          # LuhnMod30 ID generation + source ID promotion
 │   ├── RequiredFieldEnricher.java              # Auto-fills missing required fields
@@ -282,10 +292,12 @@ src/main/java/org/openphc/cce/receiver/
 ├── fhir/
 │   └── FhirResourceParser.java                 # HAPI FHIR parse/encode wrapper
 └── exception/
-    ├── FhirParsingException.java               # 422 — invalid FHIR JSON
-    ├── ResourceTransformException.java         # 422 — FHIR→REST transform failure
+    ├── FhirParsingException.java               # 400 — invalid JSON / not a FHIR resource
+    ├── ResourceTransformException.java         # 422 — can never be mapped (e.g. OpenMRS has no such concept)
+    ├── OpenMrsUnavailableException.java        # 503 — OpenMRS could not answer a lookup (down, 5xx, 401/403, 429)
+    ├── OAuth2TokenException.java               # 503 — no OAuth2 token for OpenMRS (token server down, refused, bad answer)
     ├── OpenMrsClientException.java             # 502 — OpenMRS communication failure
-    └── GlobalExceptionHandler.java             # @ControllerAdvice — JSON error responses
+    └── GlobalExceptionHandler.java             # @ControllerAdvice — JSON error responses (400 bad body, 408 body cut off)
 ```
 
 | Package | Files | Responsibility |
@@ -295,7 +307,7 @@ src/main/java/org/openphc/cce/receiver/
 | `model` | 3 | Request/response records |
 | `service` | 12 | Processing pipeline, enrichment, transformation, routing |
 | `fhir` | 1 | HAPI FHIR parsing wrapper |
-| `exception` | 4 | Custom exceptions and global error handler |
+| `exception` | 6 | Custom exceptions and global error handler |
 
 ### 5.2 Test Structure
 
@@ -480,12 +492,23 @@ Maps FHIR code system URIs to OpenMRS concept sources and resolves codes to Open
 **Resolution Cascade:**
 1. If coding has an OpenMRS-native system (`http://fhir.openmrs.org`, `http://openmrs.org`) → **verify** the code exists in OpenMRS: `GET /concept/{code}`
    - Found (200) → confirmed OpenMRS concept UUID → use as-is
-   - Not found (404) → throw `ResourceTransformException` (native system must have valid OpenMRS concept UUID)
+   - Not found (404) → throw `ResourceTransformException` (native system must have valid OpenMRS concept UUID). The resource is answered 422.
 2. If code matches UUID pattern → **verify** it exists in OpenMRS: `GET /concept/{uuid}`
    - Found (200) → confirmed OpenMRS concept UUID → use as-is
    - Not found (404) → source-system UUID → fall through to step 3
 3. Map `system` → OpenMRS source name → call `GET /concept?source={source}&code={code}`
 4. If not found → throw `ResourceTransformException` with actionable error message
+
+**When OpenMRS cannot answer:**
+
+"Not found" means OpenMRS answered: a 404, an empty search, or another 4xx answer. Only that may end in `ResourceTransformException` (422).
+
+Any other failure means OpenMRS could not answer. Examples:
+- OpenMRS is down or cannot be reached, or the call timed out.
+- OpenMRS answered 5xx, 408 or 429.
+- OpenMRS refused the receiver's credentials or token (401 / 403).
+
+Then the lookup throws `OpenMrsUnavailableException`. The resource is answered 503, so the caller retries it. `OpenMrsFailures` makes this decision for every concept call.
 
 **Fields Processed (CODEABLE_CONCEPT_FIELDS):**
 
@@ -508,6 +531,10 @@ Maps FHIR code system URIs to OpenMRS concept sources and resolves codes to Open
 
 **Caching:** Resolved concept UUIDs are cached in a per-instance `ConcurrentHashMap` with a `NOT_FOUND` sentinel value to avoid repeated lookups for missing concepts. Cache entries persist for the lifetime of the application instance.
 
+- `NOT_FOUND` is cached only when OpenMRS really answered "no such concept".
+- A lookup that failed (OpenMRS could not answer) is never cached. After OpenMRS recovers, the lookup runs again.
+- An auto-created concept is cached under its name. The next resource with that name uses it and does not create it again.
+
 | Cache Key | Value | Sentinel |
 |---|---|---|
 | `source:code` (e.g., `LOINC:55433-2`) | Concept UUID | `__NOT_FOUND__` |
@@ -525,7 +552,7 @@ If a concept cannot be resolved via source/code mapping, name-based search, or a
    - **Datatype:** `Text` (`8d4a4ab4-c2cc-11de-8d13-0010c6dffd0f`) — allows entering results in O3 UI
    - **Name:** Fully specified name from display/text
 3. Return the newly created concept UUID
-4. If auto-creation fails → throw `ResourceTransformException`
+4. If OpenMRS refuses to create it (a 4xx answer such as 400) → throw `ResourceTransformException` (422). If OpenMRS cannot answer → throw `OpenMrsUnavailableException` (503).
 
 > **Warning:** Auto-created concepts are minimal stubs. They should be reviewed and properly classified by a system administrator.
 
@@ -856,6 +883,22 @@ Separate from inbound. The adaptor authenticates to OpenMRS using credentials co
 |-----------|-------------|-----------------|
 | `basic` | HTTP Basic Authentication (default) | `username`, `password` |
 | `oauth2` | OAuth2 Client Credentials grant | `oauth2.token-url`, `oauth2.client-id`, `oauth2.client-secret` |
+
+**When OpenMRS refuses the credentials (401 / 403):**
+- The resource is answered 503, so the caller retries the delivery. This holds for lookups and for the create or update itself.
+- `basic`: nothing is cached. Every call sends the configured user name and password. OpenMRS's session cookie (`JSESSIONID`) is not kept.
+- `oauth2`: the token is cached until shortly before it expires. On a 401, `BearerTokenInterceptor` drops it, so the next try fetches a new token.
+
+**How the OAuth2 token is requested and read (`oauth2`):**
+- The request is a form post: `grant_type=client_credentials`, `client_id`, `client_secret`, and `scope` when it is set.
+- Every name and value is form-encoded (UTF-8). A secret with `&`, `+`, `=` or `%` arrives unchanged. A space is sent as `+`.
+- The token server's answer is read as JSON. Example: `{"access_token":"abc","expires_in":300,"token_type":"Bearer"}`.
+- `access_token` is required.
+- `expires_in` may be a number (`300`) or a numeric string (`"300"`). If it is missing or not usable, the token is kept for 300 s.
+- The token is fetched again 30 s before it expires.
+- The token is never logged.
+
+**When there is no token:** the token server is down, refuses the client (for example 400 `invalid_client`), or answers without an `access_token`. Then the call fails with `OAuth2TokenException`. The resource is answered 503, so the caller retries it. A 4xx from the token server is never taken as OpenMRS refusing the resource (422).
 
 ### 9.5 Configuration Summary
 

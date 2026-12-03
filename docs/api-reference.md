@@ -158,12 +158,14 @@ The adaptor returns one of the following status codes based on the per-resource 
 |--------|-----------|---------------|
 | `202 Accepted` | All resources in the bundle processed successfully | Mark delivery complete |
 | `207 Multi-Status` | Bundle partially succeeded — at least one resource succeeded **and** at least one failed | Inspect `results[]`; do **not** retry the whole delivery |
-| `422 Unprocessable Entity` | All resources failed and **none** of the failures look transient (validation / mapping / 4xx from OpenMRS) | Do **not** retry; surface to operator |
-| `503 Service Unavailable` | All resources failed and **at least one** failure is transient (HTTP 5xx, 408, 429, or status `0` with a transport-error message such as `timeout`, `unavailable`, `unreachable`, `refused`, `connect`) | Retry with exponential backoff |
-| `400 Bad Request` | Body is not valid JSON / not parseable as a FHIR resource | Do not retry; fix payload |
+| `422 Unprocessable Entity` | All resources failed and **none** of them can ever succeed. Examples: a resource type this receiver has no mapping for (e.g. `CommunicationRequest`); a concept OpenMRS answered it does not have (404 or an empty search) and refused to create; OpenMRS refusing the create or update itself (e.g. 400 or 409 validation) | Do **not** retry; surface to operator |
+| `503 Service Unavailable` | All resources failed and **at least one** failure is transient (HTTP 5xx, 408, 429, or status `0` with a transport-error message such as `timeout`, `unavailable`, `unreachable`, `refused`, `connect`). This includes any call to OpenMRS that it could not answer, during a concept lookup or the create/update itself: OpenMRS is down or cannot be reached, it answered 5xx, 408 or 429, or it refused the receiver's credentials (401 / 403) | Retry with exponential backoff |
+| `408 Request Timeout` | The request body was cut off: the connection broke or timed out while the receiver read it | Retry; send the same request again |
+| `400 Bad Request` | Body is not valid JSON, or is JSON but no FHIR resource (not an object, or no `resourceType`) | Do not retry; fix payload |
+| `404 Not Found` / `405 Method Not Allowed` / `415 Unsupported Media Type` | Wrong path, method (e.g. `GET`) or content type | Do not retry; fix the caller's configuration |
 | `401 Unauthorized` | Missing or invalid credentials (when `cce.security.enabled=true`) | Re-auth and retry |
 
-> **Retryable-failure classification.** A failure is treated as retryable only when the underlying call indicates a transient server-side or network problem. Definitive client errors (4xx with status, validation rejections from OpenMRS) are **not** retried, even if their stack-trace bodies happen to mention transport-level keywords. See `InboundResourceController#hasRetryableFailure` for the exact rules.
+> **Retryable-failure classification.** A failure is treated as retryable only when the underlying call indicates a transient server-side or network problem. Definitive client errors (4xx with status, validation rejections from OpenMRS) are **not** retried, even if their stack-trace bodies happen to mention transport-level keywords. A resource type the receiver cannot route is refused before OpenMRS is called. Only an unexpected internal error or an OpenMRS/network failure is reported 5xx. A concept lookup leads to 422 only when OpenMRS really answered "no such concept". A create or update leads to 422 only when OpenMRS refused the resource (e.g. 400 or 409). If OpenMRS could not answer, or refused the receiver's credentials (401 / 403), the resource is reported 503. See `InboundResourceController#hasRetryableFailure` and `ResourceRouter#statusFor` for the exact rules.
 
 ---
 

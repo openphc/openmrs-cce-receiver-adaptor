@@ -95,4 +95,13 @@ class BundleSplitterTest {
     void split_invalidJson_throwsFhirParsingException() {
         assertThrows(FhirParsingException.class, () -> splitter.split("not-json {{{"));
     }
+
+    @Test
+    void split_jsonThatIsNoResource_throwsFhirParsingException() {
+        // Valid JSON but no FHIR resource: refused as a parsing error (400), never routed.
+        assertThrows(FhirParsingException.class, () -> splitter.split("{}"));
+        assertThrows(FhirParsingException.class, () -> splitter.split("{\"resourceType\":\"\"}"));
+        assertThrows(FhirParsingException.class, () -> splitter.split("[]"));
+        assertThrows(FhirParsingException.class, () -> splitter.split("\"text\""));
+    }
 }

@@ -1,11 +1,19 @@
 package org.openphc.cce.receiver.config;
 
+import org.openphc.cce.receiver.exception.OAuth2TokenException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.StringJoiner;
 
 @Component
 public class OAuth2TokenProvider {
@@ -31,54 +39,74 @@ public class OAuth2TokenProvider {
         }
 
         var oauth2 = auth.oauth2();
-        String body = "grant_type=client_credentials"
-                + "&client_id=" + oauth2.clientId()
-                + "&client_secret=" + oauth2.clientSecret();
-        if (oauth2.scope() != null && !oauth2.scope().isBlank()) {
-            body += "&scope=" + oauth2.scope();
-        }
-
         log.debug("Requesting OAuth2 token from {}", oauth2.tokenUrl());
 
-        String response = RestClient.create()
-                .post()
-                .uri(oauth2.tokenUrl())
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .body(body)
-                .retrieve()
-                .body(String.class);
+        // Every failure here is an OAuth2TokenException: the token server is down, refused us, or
+        // sent an answer without a token. Callers treat it as "OpenMRS could not answer" (503).
+        OAuth2TokenResponse token = OAuth2TokenResponse.read(requestToken(oauth2.tokenUrl(), tokenRequestForm(oauth2)));
+        cachedToken = token.accessToken();
+        tokenExpiry = Instant.now().plusSeconds(token.lifetimeSeconds() - 30); // refresh 30s before expiry
 
-        // Parse access_token and expires_in from JSON response
-        cachedToken = extractJsonField(response, "access_token");
-        String expiresIn = extractJsonField(response, "expires_in");
-        long expiry = expiresIn != null ? Long.parseLong(expiresIn) : 300;
-        tokenExpiry = Instant.now().plusSeconds(expiry - 30); // refresh 30s before expiry
-
-        log.debug("OAuth2 token acquired, expires in {}s", expiry);
+        log.debug("OAuth2 token acquired, expires in {}s", token.lifetimeSeconds());
         return cachedToken;
     }
 
-    private String extractJsonField(String json, String field) {
-        if (json == null) return null;
-        String key = "\"" + field + "\"";
-        int idx = json.indexOf(key);
-        if (idx < 0) return null;
-        int colonIdx = json.indexOf(':', idx + key.length());
-        if (colonIdx < 0) return null;
-        int start = colonIdx + 1;
-        while (start < json.length() && (json.charAt(start) == ' ' || json.charAt(start) == '"')) start++;
-        if (start >= json.length()) return null;
-        // Check if it was a quoted string or a number
-        if (json.charAt(start - 1) == '"') {
-            int end = json.indexOf('"', start);
-            return end > start ? json.substring(start, end) : null;
-        } else {
-            // number
-            start--; // back to first digit
-            while (start < json.length() && json.charAt(start) == ' ') start++;
-            int end = start;
-            while (end < json.length() && Character.isDigit(json.charAt(end))) end++;
-            return json.substring(start, end);
+    /**
+     * The client credentials request: {@code grant_type}, {@code client_id}, {@code client_secret},
+     * and {@code scope} when it is set.
+     */
+    static String tokenRequestForm(OpenMrsProperties.AuthProperties.OAuth2Properties oauth2) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("grant_type", "client_credentials");
+        fields.put("client_id", Objects.toString(oauth2.clientId(), ""));
+        fields.put("client_secret", Objects.toString(oauth2.clientSecret(), ""));
+        if (oauth2.scope() != null && !oauth2.scope().isBlank()) {
+            fields.put("scope", oauth2.scope());
+        }
+        return formEncode(fields);
+    }
+
+    /**
+     * Builds an {@code application/x-www-form-urlencoded} body, in the given order. Every name and
+     * value is encoded as UTF-8, so a secret with {@code &}, {@code =}, {@code +} or {@code %}
+     * arrives unchanged. A space becomes {@code +}, as form encoding allows.
+     */
+    static String formEncode(Map<String, String> fields) {
+        StringJoiner form = new StringJoiner("&");
+        fields.forEach((name, value) -> form.add(
+                URLEncoder.encode(name, StandardCharsets.UTF_8) + "=" + URLEncoder.encode(value, StandardCharsets.UTF_8)));
+        return form.toString();
+    }
+
+    /**
+     * Asks the token server for a token. A 4xx from the token server (for example 400
+     * {@code invalid_client}) is wrapped, so it is never mistaken for OpenMRS refusing a resource.
+     */
+    private static String requestToken(String tokenUrl, String form) {
+        try {
+            return RestClient.create()
+                    .post()
+                    .uri(tokenUrl)
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .body(form)
+                    .retrieve()
+                    .body(String.class);
+        } catch (RestClientException e) {
+            throw new OAuth2TokenException("OAuth2 token request to " + tokenUrl + " failed: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Forgets a token OpenMRS refused (401), so the next call fetches a new one. Without this, every
+     * retry would send the same refused token until it expires by the clock.
+     *
+     * <p>Only that exact token is dropped. If another thread already fetched a new one, it stays.
+     */
+    public synchronized void invalidate(String refusedToken) {
+        if (refusedToken != null && refusedToken.equals(cachedToken)) {
+            log.info("OpenMRS refused the cached OAuth2 token; a new one will be fetched");
+            cachedToken = null;
+            tokenExpiry = Instant.MIN;
         }
     }
 }

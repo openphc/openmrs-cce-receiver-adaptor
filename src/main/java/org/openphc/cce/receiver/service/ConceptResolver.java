@@ -4,6 +4,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
+import org.openphc.cce.receiver.exception.OpenMrsUnavailableException;
 import org.openphc.cce.receiver.exception.ResourceTransformException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,6 +52,13 @@ public class ConceptResolver {
         this.restClient = restClient;
     }
 
+    /**
+     * Finds the OpenMRS concept for a FHIR CodeableConcept, or creates it as a last resort.
+     *
+     * @throws ResourceTransformException when OpenMRS answered that it has no such concept and
+     *         refused to create it. This can never succeed (422).
+     * @throws OpenMrsUnavailableException when OpenMRS could not answer. A later try may work (503).
+     */
     public String resolveConceptUuid(JsonNode codeableConcept) {
         if (codeableConcept == null || codeableConcept.isMissingNode()) {
             return null;
@@ -98,36 +106,69 @@ public class ConceptResolver {
                 codeableConcept.toString());
     }
 
+    /**
+     * Finds a concept whose name is exactly {@code name}. Returns null when OpenMRS has none.
+     *
+     * @throws OpenMrsUnavailableException when OpenMRS could not answer (down, 5xx, 401 / 403…)
+     */
     public String searchConceptByName(String name) {
         if (name == null || name.isBlank()) return null;
-        String cacheKey = "name:" + name.toLowerCase();
+        String cacheKey = nameCacheKey(name);
         String cached = cache.get(cacheKey);
         if (cached != null) return NOT_FOUND.equals(cached) ? null : cached;
 
+        JsonNode results;
         try {
-            String response = restClient.get()
-                    .uri("/concept?q={name}&v=default", name)
-                    .retrieve()
-                    .body(String.class);
-
-            JsonNode root = objectMapper.readTree(response);
-            JsonNode results = root.path("results");
-            if (!results.isArray() || results.isEmpty()) return null;
-
-            // Only accept exact match on display name
-            for (JsonNode result : results) {
-                String display = result.path("display").asString("");
-                if (display.equalsIgnoreCase(name)) {
-                    String uuid = result.path("uuid").asString(null);
-                    cache.put(cacheKey, uuid);
-                    return uuid;
-                }
-            }
+            results = fetchResults("/concept?q={name}&v=default", name);
         } catch (Exception e) {
-            log.warn("Concept name search failed for '{}': {}", name, e.getMessage());
+            OpenMrsFailures.throwIfTemporary("concept search for name '" + name + "'", e);
+            log.warn("OpenMRS refused the concept search for '{}': {}", name, e.getMessage());
+            return null;
         }
-        cache.put(cacheKey, NOT_FOUND);
+        String uuid = exactNameMatch(results, name);
+        rememberAnswer(cacheKey, uuid);
+        return uuid;
+    }
+
+    /** Only an exact (case-insensitive) match on the display name counts. */
+    private static String exactNameMatch(JsonNode results, String name) {
+        for (JsonNode result : results) {
+            if (result.path("display").asString("").equalsIgnoreCase(name)) {
+                return result.path("uuid").asString(null);
+            }
+        }
         return null;
+    }
+
+    private static String nameCacheKey(String name) {
+        return "name:" + name.toLowerCase();
+    }
+
+    /**
+     * Caches what OpenMRS answered: the concept, or that it has none. Call this only with a real
+     * answer. A failed call is never cached, or the concept would stay "not found" after OpenMRS
+     * recovers, until a restart.
+     */
+    private void rememberAnswer(String cacheKey, String uuid) {
+        cache.put(cacheKey, uuid != null ? uuid : NOT_FOUND);
+    }
+
+    /** GET a concept search and return its {@code results} array. */
+    private JsonNode fetchResults(String uriTemplate, Object... uriVariables) {
+        String response = restClient.get()
+                .uri(uriTemplate, uriVariables)
+                .retrieve()
+                .body(String.class);
+        return objectMapper.readTree(response).path("results");
+    }
+
+    /** GET a concept by UUID and return its UUID. A missing concept is a 404 error. */
+    private String fetchConceptUuid(String uuid) {
+        String response = restClient.get()
+                .uri("/concept/{uuid}", uuid)
+                .retrieve()
+                .body(String.class);
+        return objectMapper.readTree(response).path("uuid").asString(null);
     }
 
     public ObjectNode resolveCodeableConceptFields(ObjectNode resourceNode) {
@@ -210,14 +251,9 @@ public class ConceptResolver {
 
     private String verifyConceptExists(String code) {
         try {
-            String response = restClient.get()
-                    .uri("/concept/{uuid}", code)
-                    .retrieve()
-                    .body(String.class);
-
-            JsonNode root = objectMapper.readTree(response);
-            return root.path("uuid").asString(null);
+            return fetchConceptUuid(code);
         } catch (Exception e) {
+            OpenMrsFailures.throwIfTemporary("lookup of native concept '" + code + "'", e);
             throw new ResourceTransformException(
                     "Native concept UUID '" + code + "' not found in OpenMRS");
         }
@@ -225,14 +261,9 @@ public class ConceptResolver {
 
     private String verifyConceptByUuid(String uuid) {
         try {
-            String response = restClient.get()
-                    .uri("/concept/{uuid}", uuid)
-                    .retrieve()
-                    .body(String.class);
-
-            JsonNode root = objectMapper.readTree(response);
-            return root.path("uuid").asString(null);
+            return fetchConceptUuid(uuid);
         } catch (Exception e) {
+            OpenMrsFailures.throwIfTemporary("lookup of concept '" + uuid + "'", e);
             log.debug("UUID '{}' not found as concept in OpenMRS", uuid);
             return null;
         }
@@ -259,47 +290,55 @@ public class ConceptResolver {
 
     /**
      * Auto-creates a concept in OpenMRS with Misc Order class and Text datatype.
-     * Used when no existing concept matches the given name.
+     * Used when no existing concept matches the given name. Returns null when OpenMRS refuses it.
+     *
+     * @throws OpenMrsUnavailableException when OpenMRS could not answer (down, 5xx, 401 / 403…)
      */
     public String autoCreateConcept(String name) {
         if (name == null || name.isBlank()) return null;
 
+        String body = newConceptPayload(name);
+        log.info("Auto-creating concept '{}' in OpenMRS", name);
+
+        String uuid;
         try {
-            // Misc Order concept class (compatible with Referral Order type)
-            String conceptClassUuid = "8d492ee0-c2cc-11de-8d13-0010c6dffd0f";
-            // Text datatype (allows entering results in O3)
-            String datatypeUuid = "8d4a4ab4-c2cc-11de-8d13-0010c6dffd0f";
-
-            ObjectNode conceptPayload = objectMapper.createObjectNode();
-            ObjectNode nameNode = objectMapper.createObjectNode();
-            nameNode.put("name", name);
-            nameNode.put("locale", "en");
-            nameNode.put("localePreferred", true);
-            nameNode.put("conceptNameType", "FULLY_SPECIFIED");
-            conceptPayload.putArray("names").add(nameNode);
-            conceptPayload.put("datatype", datatypeUuid);
-            conceptPayload.put("conceptClass", conceptClassUuid);
-
-            String body = objectMapper.writeValueAsString(conceptPayload);
-            log.info("Auto-creating concept '{}' in OpenMRS", name);
-
             String response = restClient.post()
                     .uri("/concept")
                     .header("Content-Type", "application/json")
                     .body(body)
                     .retrieve()
                     .body(String.class);
-
-            JsonNode root = objectMapper.readTree(response);
-            String uuid = root.path("uuid").asString(null);
-            if (uuid != null) {
-                log.info("Auto-created concept '{}' with UUID: {}", name, uuid);
-            }
-            return uuid;
+            uuid = objectMapper.readTree(response).path("uuid").asString(null);
         } catch (Exception e) {
-            log.warn("Failed to auto-create concept '{}': {}", name, e.getMessage());
+            OpenMrsFailures.throwIfTemporary("creation of concept '" + name + "'", e);
+            log.warn("OpenMRS refused to create concept '{}': {}", name, e.getMessage());
             return null;
         }
+        if (uuid != null) {
+            log.info("Auto-created concept '{}' with UUID: {}", name, uuid);
+            // The name search may have cached "not found" for this name. Without this, the next
+            // resource with the same name would skip the search and create the concept again.
+            rememberAnswer(nameCacheKey(name), uuid);
+        }
+        return uuid;
+    }
+
+    private String newConceptPayload(String name) {
+        // Misc Order concept class (compatible with Referral Order type)
+        String conceptClassUuid = "8d492ee0-c2cc-11de-8d13-0010c6dffd0f";
+        // Text datatype (allows entering results in O3)
+        String datatypeUuid = "8d4a4ab4-c2cc-11de-8d13-0010c6dffd0f";
+
+        ObjectNode conceptPayload = objectMapper.createObjectNode();
+        ObjectNode nameNode = objectMapper.createObjectNode();
+        nameNode.put("name", name);
+        nameNode.put("locale", "en");
+        nameNode.put("localePreferred", true);
+        nameNode.put("conceptNameType", "FULLY_SPECIFIED");
+        conceptPayload.putArray("names").add(nameNode);
+        conceptPayload.put("datatype", datatypeUuid);
+        conceptPayload.put("conceptClass", conceptClassUuid);
+        return objectMapper.writeValueAsString(conceptPayload);
     }
 
     private String searchConceptBySourceAndCode(String source, String code) {
@@ -307,24 +346,16 @@ public class ConceptResolver {
         String cached = cache.get(cacheKey);
         if (cached != null) return NOT_FOUND.equals(cached) ? null : cached;
 
+        JsonNode results;
         try {
-            String response = restClient.get()
-                    .uri("/concept?source={source}&code={code}", source, code)
-                    .retrieve()
-                    .body(String.class);
-
-            JsonNode root = objectMapper.readTree(response);
-            JsonNode results = root.path("results");
-            if (results.isArray() && !results.isEmpty()) {
-                String uuid = results.get(0).path("uuid").asString(null);
-                cache.put(cacheKey, uuid);
-                return uuid;
-            }
-            cache.put(cacheKey, NOT_FOUND);
-            return null;
+            results = fetchResults("/concept?source={source}&code={code}", source, code);
         } catch (Exception e) {
-            log.warn("Concept search failed for source={}, code={}: {}", source, code, e.getMessage());
+            OpenMrsFailures.throwIfTemporary("concept search for source=" + source + ", code=" + code, e);
+            log.warn("OpenMRS refused the concept search for source={}, code={}: {}", source, code, e.getMessage());
             return null;
         }
+        String uuid = results.isEmpty() ? null : results.get(0).path("uuid").asString(null);
+        rememberAnswer(cacheKey, uuid);
+        return uuid;
     }
 }

@@ -5,11 +5,15 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 import org.openphc.cce.receiver.config.ReferralProperties;
+import org.openphc.cce.receiver.exception.FhirParsingException;
+import org.openphc.cce.receiver.exception.OpenMrsUnavailableException;
+import org.openphc.cce.receiver.exception.ResourceTransformException;
 import org.openphc.cce.receiver.model.ResourceEntry;
 import org.openphc.cce.receiver.model.RoutingResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpServerErrorException;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -79,6 +83,15 @@ public class ResourceRouter {
         List<RoutingResult> results = new ArrayList<>();
 
         for (ResourceEntry entry : sorted) {
+            if (!isSupported(entry.resourceType())) {
+                // Refused before OpenMRS is called: a type this receiver has no mapping for can never
+                // be delivered, so it must not look like a transient (retryable) server error.
+                log.warn("Refusing unsupported resource type '{}'", entry.resourceType());
+                results.add(RoutingResult.failure(entry.resourceType(), "N/A", 422,
+                        "Unsupported resource type: '" + entry.resourceType()
+                                + "' — this receiver cannot deliver it to OpenMRS"));
+                continue;
+            }
             try {
                 RoutingResult result = processEntry(entry, mappingStore, perRequestVisitCache);
                 results.add(result);
@@ -89,12 +102,35 @@ public class ResourceRouter {
                             extractId(entry.resourceJson()), result.resourceId());
                 }
             } catch (Exception e) {
-                log.error("Failed to process {} entry: {}", entry.resourceType(), e.getMessage(), e);
-                results.add(RoutingResult.failure(entry.resourceType(), "N/A", 500, e.getMessage()));
+                int status = statusFor(e);
+                if (status >= 500) {
+                    log.error("Failed to process {} entry: {}", entry.resourceType(), e.getMessage(), e);
+                } else {
+                    log.warn("Rejected {} entry ({}): {}", entry.resourceType(), status, e.getMessage());
+                }
+                results.add(RoutingResult.failure(entry.resourceType(), "N/A", status, e.getMessage()));
             }
         }
 
         return results;
+    }
+
+    /** Whether this receiver can route the given resource type to OpenMRS at all. */
+    static boolean isSupported(String resourceType) {
+        return resourceType != null
+                && (FhirToRestTransformer.SUPPORTED_TYPES.contains(resourceType) || FHIR_ONLY_TYPES.contains(resourceType));
+    }
+
+    /**
+     * The HTTP status a failed entry is reported with. Only a failure that could succeed on a later
+     * attempt may be 5xx — the caller retries those; a payload that can never be mapped is 4xx.
+     */
+    static int statusFor(Exception e) {
+        if (e instanceof FhirParsingException) return 400;
+        if (e instanceof OpenMrsUnavailableException) return 503;    // OpenMRS could not answer a lookup: retry
+        if (e instanceof ResourceTransformException) return 422;     // OpenMRS answered "no such concept"
+        if (e instanceof HttpServerErrorException hse) return hse.getStatusCode().value(); // OpenMRS down: retry
+        return 500;
     }
 
     private RoutingResult processEntry(ResourceEntry entry, SourceIdMappingStore mappingStore,

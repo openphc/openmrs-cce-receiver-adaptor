@@ -22,7 +22,15 @@ public class BundleSplitter {
     public List<ResourceEntry> split(String payload) {
         try {
             JsonNode root = objectMapper.readTree(payload);
+            // A payload that is valid JSON but no FHIR resource can never be delivered, however
+            // often it is retried: refuse it as a parsing error (400), not a routing failure.
+            if (root == null || !root.isObject()) {
+                throw new FhirParsingException("Payload is not a FHIR resource: expected a JSON object");
+            }
             String resourceType = root.path("resourceType").asString("");
+            if (resourceType.isBlank()) {
+                throw new FhirParsingException("Payload is not a FHIR resource: 'resourceType' is missing");
+            }
 
             if ("Bundle".equals(resourceType)) {
                 return splitBundle(root);

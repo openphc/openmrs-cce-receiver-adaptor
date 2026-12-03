@@ -61,11 +61,7 @@ public class RestClientConfig {
         if (properties.auth() == null) return;
 
         if ("oauth2".equalsIgnoreCase(properties.auth().type())) {
-            builder.requestInterceptor((request, body, execution) -> {
-                String token = tokenProvider.getAccessToken();
-                request.getHeaders().setBearerAuth(token);
-                return execution.execute(request, body);
-            });
+            builder.requestInterceptor(new BearerTokenInterceptor(tokenProvider));
         } else {
             String credentials = properties.auth().username() + ":" + properties.auth().password();
             String encoded = Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8));

@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Set;
 
 @Component
 public class FhirToRestTransformer {
@@ -33,6 +34,12 @@ public class FhirToRestTransformer {
     private final PatientProvisioner patientProvisioner;
     private final ObjectMapper objectMapper = JsonMapper.builder().build();
     private final ProviderResolver providerResolver;
+
+    /** The resource types {@link #transform} has a REST mapping for. */
+    public static final Set<String> SUPPORTED_TYPES = Set.of(
+            "Patient", "Encounter", "Observation", "Condition", "AllergyIntolerance",
+            "ServiceRequest", "MedicationRequest", "Location", "Practitioner", "Medication",
+            "Immunization");
 
     public FhirToRestTransformer(ConceptResolver conceptResolver,
                                  DiscoveredConfig discoveredConfig,
