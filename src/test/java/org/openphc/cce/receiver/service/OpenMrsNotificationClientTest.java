@@ -199,4 +199,34 @@ class OpenMrsNotificationClientTest {
         assertTrue(expireMillis >= minExpected && expireMillis <= maxExpected,
                 "expireMillis " + expireMillis + " not within [" + minExpected + "," + maxExpected + "]");
     }
+
+    @Test
+    void reports_what_it_did() {
+        wm.stubFor(post("/alert")
+                .willReturn(aResponse().withStatus(201).withBody("{\"uuid\":\"alert-1\"}")));
+
+        var created = client.notify(payload("b"), List.of("u"), "key-result");
+        assertEquals(OpenMrsNotificationClient.Status.CREATED, created.status());
+        assertEquals("alert-1", created.alertUuid());
+
+        // A duplicate names the alert sent the first time.
+        var duplicate = client.notify(payload("b"), List.of("u"), "key-result");
+        assertEquals(OpenMrsNotificationClient.Status.DUPLICATE, duplicate.status());
+        assertEquals("alert-1", duplicate.alertUuid());
+
+        assertEquals(OpenMrsNotificationClient.Status.NO_RECIPIENTS,
+                client.notify(payload("b"), List.of(), "k2").status());
+        props.setEnabled(false);
+        assertEquals(OpenMrsNotificationClient.Status.DISABLED,
+                client.notify(payload("b"), List.of("u"), "k3").status());
+    }
+
+    @Test
+    void a_failure_carries_the_openmrs_status() {
+        wm.stubFor(post("/alert").willReturn(aResponse().withStatus(503)));
+
+        var failed = client.notify(payload("b"), List.of("u"), "key-503");
+        assertEquals(OpenMrsNotificationClient.Status.FAILED, failed.status());
+        assertEquals(503, failed.httpStatus());
+    }
 }

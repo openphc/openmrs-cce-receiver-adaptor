@@ -31,6 +31,7 @@ public class ResourceRouter {
     private final ReferralProperties referralProperties;
     private final OpenMrsNotificationClient notificationClient;
     private final RecipientResolver recipientResolver;
+    private final CommunicationRequestHandler communicationRequestHandler;
 
     private static final Set<String> FHIR_ONLY_TYPES = Set.of(
             "Task", "DiagnosticReport", "Procedure",
@@ -55,7 +56,8 @@ public class ResourceRouter {
                           OpenMrsFhirClient openMrsFhirClient,
                           ReferralProperties referralProperties,
                           OpenMrsNotificationClient notificationClient,
-                          RecipientResolver recipientResolver) {
+                          RecipientResolver recipientResolver,
+                          CommunicationRequestHandler communicationRequestHandler) {
         this.referenceResolver = referenceResolver;
         this.conceptResolver = conceptResolver;
         this.requiredFieldEnricher = requiredFieldEnricher;
@@ -67,9 +69,18 @@ public class ResourceRouter {
         this.referralProperties = referralProperties;
         this.notificationClient = notificationClient;
         this.recipientResolver = recipientResolver;
+        this.communicationRequestHandler = communicationRequestHandler;
     }
 
     public List<RoutingResult> routeAll(List<ResourceEntry> entries) {
+        return routeAll(entries, null);
+    }
+
+    /**
+     * Routes every entry. {@code deliveryId} is the request's {@code X-CCE-Intelligence-Delivery-Id}
+     * (or null); a care alert without a delivery id identifier of its own is de-duplicated on it.
+     */
+    public List<RoutingResult> routeAll(List<ResourceEntry> entries, String deliveryId) {
         // Sort by dependency order
         List<ResourceEntry> sorted = new ArrayList<>(entries);
         sorted.sort(Comparator.comparingInt(e -> DEPENDENCY_ORDER.getOrDefault(e.resourceType(), 10)));
@@ -80,7 +91,7 @@ public class ResourceRouter {
 
         for (ResourceEntry entry : sorted) {
             try {
-                RoutingResult result = processEntry(entry, mappingStore, perRequestVisitCache);
+                RoutingResult result = processEntry(entry, mappingStore, perRequestVisitCache, deliveryId);
                 results.add(result);
 
                 // Store mapping for cross-references within Bundle
@@ -98,9 +109,16 @@ public class ResourceRouter {
     }
 
     private RoutingResult processEntry(ResourceEntry entry, SourceIdMappingStore mappingStore,
-                                       Map<String, String> perRequestVisitCache) throws Exception {
+                                       Map<String, String> perRequestVisitCache,
+                                       String deliveryId) throws Exception {
         String resourceType = entry.resourceType();
         ObjectNode resourceNode = (ObjectNode) objectMapper.readTree(entry.resourceJson());
+
+        // A care alert becomes an OpenMRS alert (notification); it has no other OpenMRS form, so it
+        // skips the enrichment pipeline below.
+        if (CommunicationRequestHandler.RESOURCE_TYPE.equals(resourceType)) {
+            return communicationRequestHandler.handle(resourceNode, deliveryId);
+        }
 
         // Enrichment Pipeline
         // [1] Resolve references

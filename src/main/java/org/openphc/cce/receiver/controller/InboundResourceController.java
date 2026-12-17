@@ -34,7 +34,8 @@ public class InboundResourceController {
                 correlationId, sourceSystem, intelligenceDeliveryId, intelligenceEventId,
                 payload != null ? payload.length() : 0);
 
-        ProcessingResponse response = processingService.process(payload, correlationId, sourceSystem);
+        ProcessingResponse response = processingService.process(payload, correlationId, sourceSystem,
+                intelligenceDeliveryId);
 
         HttpStatus status;
         if (response.failureCount() == 0) {
