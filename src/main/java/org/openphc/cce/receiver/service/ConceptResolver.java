@@ -98,11 +98,24 @@ public class ConceptResolver {
                 codeableConcept.toString());
     }
 
+    /**
+     * Finds a concept by one of its names. Tries the exact-name lookup first ({@code ?name=}),
+     * which reads the database, then the full-text search ({@code ?q=}) with an exact match on
+     * the display name. The full-text search depends on the search index, which can be
+     * incomplete (e.g. after a database restore) and then misses concepts that exist; creating
+     * the concept would then fail as a duplicate name.
+     */
     public String searchConceptByName(String name) {
         if (name == null || name.isBlank()) return null;
         String cacheKey = "name:" + name.toLowerCase();
         String cached = cache.get(cacheKey);
         if (cached != null) return NOT_FOUND.equals(cached) ? null : cached;
+
+        String exact = searchConceptByExactName(name);
+        if (exact != null) {
+            cache.put(cacheKey, exact);
+            return exact;
+        }
 
         try {
             String response = restClient.get()
@@ -128,6 +141,28 @@ public class ConceptResolver {
         }
         cache.put(cacheKey, NOT_FOUND);
         return null;
+    }
+
+    private String searchConceptByExactName(String name) {
+        try {
+            String response = restClient.get()
+                    .uri("/concept?name={name}&v=custom:(uuid,display)", name)
+                    .retrieve()
+                    .body(String.class);
+
+            JsonNode results = objectMapper.readTree(response).path("results");
+            if (!results.isArray() || results.isEmpty()) return null;
+            // The lookup matches any of a concept's names; prefer the one displayed by that name.
+            for (JsonNode result : results) {
+                if (result.path("display").asString("").equalsIgnoreCase(name)) {
+                    return result.path("uuid").asString(null);
+                }
+            }
+            return results.get(0).path("uuid").asString(null);
+        } catch (Exception e) {
+            log.debug("Exact concept name lookup failed for '{}': {}", name, e.getMessage());
+            return null;
+        }
     }
 
     public ObjectNode resolveCodeableConceptFields(ObjectNode resourceNode) {

@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -42,8 +43,8 @@ public class OpenMrsNotificationClient {
     private final NotificationProperties props;
     private final ObjectMapper om = JsonMapper.builder().build();
 
-    /** (sourceKey -> emittedAtMillis) memo for short-window dedupe across retries. */
-    private final ConcurrentHashMap<String, Long> dedupe = new ConcurrentHashMap<>();
+    /** (sourceKey -> alert sent) memo for short-window dedupe across retries. */
+    private final ConcurrentHashMap<String, Sent> dedupe = new ConcurrentHashMap<>();
 
     public OpenMrsNotificationClient(@Qualifier("openmrsRestClient") RestClient restClient,
                                      NotificationProperties props) {
@@ -54,22 +55,28 @@ public class OpenMrsNotificationClient {
     /**
      * Pushes an alert. Caller-supplied {@code dedupeKey} (e.g. ServiceRequest id)
      * suppresses duplicate fires within the configured TTL window.
+     *
+     * <p>Never throws. The returned {@link Result} says what happened; fire-and-forget
+     * callers may ignore it.
      */
-    public void notify(NotificationPayload payload,
-                       List<String> recipientUserUuids,
-                       String dedupeKey) {
+    public Result notify(NotificationPayload payload,
+                         List<String> recipientUserUuids,
+                         String dedupeKey) {
         if (!props.isEnabled()) {
             log.debug("Notifications disabled — skipping (title='{}')", payload.title());
-            return;
+            return Result.of(Status.DISABLED);
         }
         if (recipientUserUuids == null || recipientUserUuids.isEmpty()) {
             log.info("Skipping notify — no recipients resolved (title='{}')", payload.title());
-            return;
+            return Result.of(Status.NO_RECIPIENTS);
         }
-        if (dedupeKey != null && !dedupeKey.isBlank() && isDuplicate(dedupeKey)) {
-            log.debug("Skipping notify — duplicate within TTL (key='{}', title='{}')",
-                    dedupeKey, payload.title());
-            return;
+        if (dedupeKey != null && !dedupeKey.isBlank()) {
+            Sent earlier = sentWithinTtl(dedupeKey);
+            if (earlier != null) {
+                log.debug("Skipping notify — duplicate within TTL (key='{}', title='{}')",
+                        dedupeKey, payload.title());
+                return new Result(Status.DUPLICATE, earlier.alertUuid(), 200, null);
+            }
         }
 
         try {
@@ -100,22 +107,29 @@ public class OpenMrsNotificationClient {
             }
 
             if (dedupeKey != null && !dedupeKey.isBlank()) {
-                dedupe.put(dedupeKey, System.currentTimeMillis());
+                dedupe.put(dedupeKey, new Sent(System.currentTimeMillis(), alertUuid));
             }
             log.info("Pushed alert title='{}' to {} recipient(s) uuid={}",
                     payload.title(), recipientUserUuids.size(), alertUuid);
-        } catch (Exception e) {
+            return new Result(Status.CREATED, alertUuid, 201, null);
+        } catch (RestClientResponseException e) {
             log.warn("Failed to push alert title='{}': {}", payload.title(), e.toString());
+            return new Result(Status.FAILED, null, e.getStatusCode().value(), e.toString());
+        } catch (Exception e) {
+            // No HTTP status: a transport failure (timeout, refused connection) or a local error.
+            log.warn("Failed to push alert title='{}': {}", payload.title(), e.toString());
+            return new Result(Status.FAILED, null, 0, e.toString());
         }
     }
 
-    private boolean isDuplicate(String key) {
+    /** The alert sent earlier under {@code key} within the TTL window, or null. */
+    private Sent sentWithinTtl(String key) {
         long ttlMs = Math.max(1, props.getDedupe().getTtlHours()) * 3600_000L;
         long now = System.currentTimeMillis();
         // Best-effort cleanup of stale entries.
-        dedupe.entrySet().removeIf(e -> (now - e.getValue()) > ttlMs);
-        Long last = dedupe.get(key);
-        return last != null && (now - last) < ttlMs;
+        dedupe.entrySet().removeIf(e -> (now - e.getValue().at()) > ttlMs);
+        Sent last = dedupe.get(key);
+        return last != null && (now - last.at()) < ttlMs ? last : null;
     }
 
     private String buildText(NotificationPayload p) {
@@ -144,6 +158,32 @@ public class OpenMrsNotificationClient {
         }
         return s;
     }
+
+    /** What {@link #notify} did. */
+    public enum Status {
+        /** The alert was created in OpenMRS. */
+        CREATED,
+        /** An alert with the same dedupe key was already sent within the TTL window; nothing was sent. */
+        DUPLICATE,
+        /** Notifications are switched off ({@code openmrs.notification.enabled=false}). */
+        DISABLED,
+        /** No recipient was given. */
+        NO_RECIPIENTS,
+        /** OpenMRS refused the alert or could not be reached. */
+        FAILED
+    }
+
+    /**
+     * The outcome of {@link #notify}: the alert uuid (when created, or when known for a duplicate), and
+     * for a failure the HTTP status of OpenMRS (0 when there was no response) and the error.
+     */
+    public record Result(Status status, String alertUuid, int httpStatus, String error) {
+        static Result of(Status status) {
+            return new Result(status, null, 0, null);
+        }
+    }
+
+    private record Sent(long at, String alertUuid) {}
 
     public record NotificationPayload(
             String type,

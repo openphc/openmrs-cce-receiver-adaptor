@@ -23,6 +23,15 @@ public class InboundProcessingService {
     }
 
     public ProcessingResponse process(String payload, String correlationId, String sourceSystem) {
+        return process(payload, correlationId, sourceSystem, null);
+    }
+
+    /**
+     * As {@link #process(String, String, String)}, with the request's {@code X-CCE-Intelligence-Delivery-Id}
+     * (or null), the dedupe key of a care alert that carries no delivery id identifier.
+     */
+    public ProcessingResponse process(String payload, String correlationId, String sourceSystem,
+                                      String deliveryId) {
         log.info("Processing inbound request - correlationId: {}, source: {}", correlationId, sourceSystem);
 
         // Split bundle into individual resources
@@ -34,7 +43,7 @@ public class InboundProcessingService {
         }
 
         // Route and process all entries
-        List<RoutingResult> results = resourceRouter.routeAll(entries);
+        List<RoutingResult> results = resourceRouter.routeAll(entries, deliveryId);
 
         ProcessingResponse response = ProcessingResponse.of(correlationId, results);
         log.info("Processing complete - total: {}, success: {}, failures: {}",
