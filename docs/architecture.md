@@ -440,9 +440,24 @@ Walks the JSON tree of each resource, finds all `"reference"` fields, and resolv
 
 **No caching:** Every reference is resolved directly from OpenMRS via REST API on every request. This ensures the adaptor always reflects the current state of OpenMRS — if a resource is added or updated in OpenMRS, the next request will see it immediately.
 
-**Patient Identifier Lookup:**
+<a id="patient-resolution-and-provisioning"></a>
+**Patient Resolution and Provisioning:**
 
-When a patient reference is not a UUID (e.g., `Patient/1198503150001234` — an NID), the adaptor searches OpenMRS by identifier: `GET /patient?identifier={id}&v=default`. This covers NID, UPI, and other identifier types stored in the OpenMRS `patient_identifier` table.
+The patient a resource refers to (`subject`/`patient` reference or identifier, or a CommunicationRequest's patient)
+is resolved to an OpenMRS patient UUID in this order:
+
+1. **A UUID that OpenMRS has.** A UUID-shaped id is used as it is only when `GET /patient/{uuid}` finds the patient.
+   Sending systems may use UUIDs as their own patient ids, so a UUID OpenMRS answers 404 for goes on to step 2.
+   (Any other failure of that check keeps the UUID, so OpenMRS being unreachable does not create a duplicate.)
+2. **Identifier search.** `GET /patient?identifier={id}&v=default` finds the patient by any stored identifier
+   (national id, UPI, an id stored by an earlier provisioning).
+3. **Provisioning.** Not found: the patient is created (`POST /patient`) with the inbound id as an identifier of type
+   `national-id` (configurable) plus a generated OpenMRS ID. Name, gender and birth date come from the first
+   configured lookup source that has the patient (`GET {base}/Patient?identifier=…`, then the optional SPICE source);
+   otherwise generated values are used. See
+   [Configuration → Unknown Patients](configuration-guide.md#unknown-patients-lookup-and-provisioning).
+
+The next resource for the same patient is found at step 2, so a patient is provisioned once.
 
 **Provider Identifier Lookup:**
 

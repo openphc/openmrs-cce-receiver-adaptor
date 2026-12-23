@@ -63,7 +63,9 @@ public class CommunicationRequestHandler {
                             + PATIENT_ID_SYSTEM + " and no subject.reference");
         }
 
-        String patientUuid = UUID.matcher(patient.value()).matches()
+        // A UUID is taken as the OpenMRS patient only when that patient exists (a sending system may use UUIDs as
+        // its own patient ids); otherwise the patient is found, or provisioned, by identifier.
+        String patientUuid = UUID.matcher(patient.value()).matches() && patientProvisioner.exists(patient.value())
                 ? patient.value()
                 : patientProvisioner.lookupOrCreate(patient.value(), patient.system());
 

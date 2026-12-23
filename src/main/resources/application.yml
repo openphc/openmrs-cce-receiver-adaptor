@@ -67,6 +67,17 @@ openmrs:
     dedupe:
       ttl-hours: ${OPENMRS_NOTIFICATION_DEDUPE_TTL_HOURS:24}
 
+# FHIR servers asked for an unknown patient's demographics before a placeholder patient is created, tried in order
+# (then the spice.fhir source below, when enabled). One index per source, e.g.
+#   PATIENT_LOOKUP_SOURCES_0_NAME=registry
+#   PATIENT_LOOKUP_SOURCES_0_BASEURL=http://openhim-core:5001/registry/fhir
+#   PATIENT_LOOKUP_SOURCES_0_TOKEN=...                          (sent as "Authorization: Bearer ...")
+#   PATIENT_LOOKUP_SOURCES_0_IDENTIFIERSYSTEM=http://openphc.org/identifier/upid
+# A server with another auth scheme sets the header itself instead of _TOKEN, e.g.
+#   PATIENT_LOOKUP_SOURCES_1_HEADERS_AUTHORIZATION=token <key>:<secret>
+# Optional per source: _LOOKUPRESOURCE (default Patient), _INBOUNDSYSTEMS (comma-separated), _HEADERS_<NAME>, _TIMEOUT.
+# (patient.lookup.sources is left out here: no sources unless set.)
+
 spice:
   fhir:
     enabled: ${SPICE_FHIR_ENABLED:false}

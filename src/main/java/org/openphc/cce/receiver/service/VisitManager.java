@@ -212,7 +212,9 @@ public class VisitManager {
         if (!ref.isBlank()) {
             String[] parts = ref.split("/");
             String tail = parts[parts.length - 1];
-            if (isUuid(tail)) return tail;
+            // A UUID is taken as the OpenMRS patient only when that patient exists: a sending system may use UUIDs
+            // as its own patient ids, and those are resolved (or provisioned) by identifier below.
+            if (isUuid(tail) && patientProvisioner.exists(tail)) return tail;
             refCandidate = tail;
             String resolved = patientProvisioner.lookup(refCandidate);
             if (resolved != null) return resolved;
@@ -227,7 +229,7 @@ public class VisitManager {
         if (!identifier.isMissingNode()) {
             String idValue = identifier.path("value").asString("");
             if (!idValue.isBlank()) {
-                if (isUuid(idValue)) return idValue;
+                if (isUuid(idValue) && patientProvisioner.exists(idValue)) return idValue;
                 idCandidate = idValue;
                 idSystem = identifier.path("system").asString("");
                 String resolved = patientProvisioner.lookup(idCandidate);
