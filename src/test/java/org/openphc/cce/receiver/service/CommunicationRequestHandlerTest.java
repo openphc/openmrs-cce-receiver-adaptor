@@ -22,6 +22,7 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -166,6 +167,7 @@ class CommunicationRequestHandlerTest {
                 .isEqualTo("aaaaaaaa-0000-4000-8000-000000000001");
 
         // An OpenMRS uuid is used as it is: no lookup, no provisioning.
+        when(provisioner.exists("aaaaaaaa-0000-4000-8000-000000000001")).thenReturn(true);
         handler.handle(json(ALERT.replace(
                 "\"subject\":{\"type\":\"Patient\",\"identifier\":{\"system\":\"http://openphc.org/fhir/patient-upid\",\"value\":\"NID-1001\"}},",
                 "\"subject\":{\"reference\":\"Patient/aaaaaaaa-0000-4000-8000-000000000001\"},")
@@ -173,6 +175,22 @@ class CommunicationRequestHandlerTest {
         verify(provisioner, never()).lookupOrCreate(anyString(), any());
         assertThat(sentText(0).path("link").asString())
                 .isEqualTo("/openmrs/spa/patient/aaaaaaaa-0000-4000-8000-000000000001/chart");
+    }
+
+    @Test
+    void a_uuid_that_is_not_an_openmrs_patient_is_resolved_as_an_identifier() throws Exception {
+        // A sending system that uses UUIDs as its own patient ids: OpenMRS has no patient with that uuid.
+        String upid = "bbbbbbbb-0000-4000-8000-000000000002";
+        when(provisioner.exists(upid)).thenReturn(false);
+        when(provisioner.lookupOrCreate(eq(upid), any())).thenReturn("provisioned-uuid");
+
+        handler.handle(json(ALERT.replace(
+                "\"subject\":{\"type\":\"Patient\",\"identifier\":{\"system\":\"http://openphc.org/fhir/patient-upid\",\"value\":\"NID-1001\"}},",
+                "\"subject\":{\"reference\":\"Patient/" + upid + "\"},")
+                .replaceFirst(",\\s*\"recipient\":\\[[^]]*]", "")), null);
+
+        verify(provisioner).lookupOrCreate(eq(upid), any());
+        assertThat(sentText(0).path("link").asString()).isEqualTo("/openmrs/spa/patient/provisioned-uuid/chart");
     }
 
     @Test

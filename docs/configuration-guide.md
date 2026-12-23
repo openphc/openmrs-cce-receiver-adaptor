@@ -68,6 +68,46 @@
 | `openmrs.identifier.location-uuid` | `OPENMRS_IDENTIFIER_LOCATION_UUID` | *(auto-discovered)* | Location UUID for identifiers |
 | `openmrs.identifier.idgen-source-uuid` | `OPENMRS_IDENTIFIER_IDGEN_SOURCE_UUID` | *(auto-discovered)* | Idgen source UUID |
 
+### Unknown Patients (Lookup and Provisioning)
+
+When an inbound resource names a patient OpenMRS does not have, the adaptor creates the patient before it files the
+resource (see [Architecture → Patient Resolution](architecture.md#patient-resolution-and-provisioning)). The inbound
+patient id is stored as the patient's identifier of type `openmrs.placeholder-patient.identifier-type-name`, so the
+next resource for the same patient finds it. Name, gender and birth date are asked from the sending systems' FHIR
+servers below; with none configured, or when none has the patient, generated values are used (random name, gender
+`F`, birth date `1970-01-01`).
+
+| Property | Env Var | Default | Description |
+|----------|---------|---------|-------------|
+| `openmrs.placeholder-patient.identifier-type-name` | `OPENMRS_PLACEHOLDER_PATIENT_IDENTIFIER_TYPE_NAME` | `national-id` | Identifier type that stores the inbound patient id |
+| `patient.lookup.sources[n].base-url` | `PATIENT_LOOKUP_SOURCES_<n>_BASEURL` | *(none)* | FHIR base URL of lookup source `n` (0, 1, …). Sources are tried in order; the first that returns the patient wins |
+| `patient.lookup.sources[n].name` | `PATIENT_LOOKUP_SOURCES_<n>_NAME` | the base URL | Shown in the logs |
+| `patient.lookup.sources[n].lookup-resource` | `PATIENT_LOOKUP_SOURCES_<n>_LOOKUPRESOURCE` | `Patient` | Resource searched: `GET {base-url}/{resource}?identifier=[system\|]value` |
+| `patient.lookup.sources[n].identifier-system` | `PATIENT_LOOKUP_SOURCES_<n>_IDENTIFIERSYSTEM` | *(blank)* | Sent as `system\|value`; blank sends the value alone |
+| `patient.lookup.sources[n].token` | `PATIENT_LOOKUP_SOURCES_<n>_TOKEN` | *(blank)* | Sent as `Authorization: Bearer <token>` |
+| `patient.lookup.sources[n].headers.<name>` | `PATIENT_LOOKUP_SOURCES_<n>_HEADERS_<NAME>` | *(none)* | Extra request header, e.g. `_HEADERS_AUTHORIZATION=token <key>:<secret>` for a server with another auth scheme |
+| `patient.lookup.sources[n].inbound-systems` | `PATIENT_LOOKUP_SOURCES_<n>_INBOUNDSYSTEMS` | *(all)* | Comma-separated identifier systems this source knows; a subject with another system skips it (a subject without a system tries every source) |
+| `patient.lookup.sources[n].timeout` | `PATIENT_LOOKUP_SOURCES_<n>_TIMEOUT` | `30000` | Connect and read timeout (ms) |
+| `spice.fhir.enabled` | `SPICE_FHIR_ENABLED` | `false` | Adds the SPICE FHIR server as one more source, tried after the listed ones |
+| `spice.fhir.base-url` | `SPICE_FHIR_BASE_URL` | *(blank)* | SPICE FHIR base URL |
+| `spice.fhir.token` | `SPICE_FHIR_TOKEN` | *(blank)* | Bearer token |
+| `spice.fhir.client` | `SPICE_FHIR_CLIENT` | `job` | Value of the `client` header |
+| `spice.fhir.lookup-resource` | `SPICE_FHIR_LOOKUP_RESOURCE` | `RelatedPerson` | Resource searched |
+| `spice.fhir.identifier-system` | `SPICE_FHIR_IDENTIFIER_SYSTEM` | `http://mdtlabs.com/national-id` | Identifier system of the search |
+| `spice.fhir.timeout` | `SPICE_FHIR_TIMEOUT` | `30000` | Timeout (ms) |
+
+A source that fails (timeout, 401, 5xx) is logged and skipped; the next one is asked.
+
+```bash
+# Two sending systems: a registry with its own auth scheme, then SPICE
+PATIENT_LOOKUP_SOURCES_0_NAME=registry
+PATIENT_LOOKUP_SOURCES_0_BASEURL=https://registry.example.org/fhir
+PATIENT_LOOKUP_SOURCES_0_HEADERS_AUTHORIZATION="token <key>:<secret>"
+SPICE_FHIR_ENABLED=true
+SPICE_FHIR_BASE_URL=https://spice.example.org/fhir-server/fhir
+SPICE_FHIR_TOKEN=<token>
+```
+
 ### Capability Refresh
 
 | Property | Env Var | Default | Description |

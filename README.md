@@ -111,6 +111,8 @@ All configuration is via environment variables (see `application.yml`):
 | `OPENMRS_USERNAME` | `admin` | Basic auth username |
 | `OPENMRS_PASSWORD` | `Admin123` | Basic auth password |
 | `OPENMRS_IDENTIFIER_TYPE_NAME` | `OpenMRS ID` | Primary patient identifier type |
+| `PATIENT_LOOKUP_SOURCES_<n>_BASEURL` | (none) | FHIR server asked for an unknown patient's demographics (`GET {base}/Patient?identifier=[system\|]value`) before a placeholder patient is created. Sources are tried in order, `n` = 0, 1, …. Per source also `_NAME`, `_TOKEN` (bearer), `_IDENTIFIERSYSTEM`, `_LOOKUPRESOURCE` (default `Patient`), `_INBOUNDSYSTEMS` (comma-separated: only subjects with these identifier systems), `_HEADERS_<NAME>`, `_TIMEOUT` (ms) |
+| `SPICE_FHIR_ENABLED`, `SPICE_FHIR_BASE_URL`, `SPICE_FHIR_TOKEN`, … | `false` | The SPICE lookup source (`RelatedPerson`, `client` header), tried after the sources above |
 | `CCE_SECURITY_ENABLED` | `false` | Enable inbound API auth |
 | `LOG_LEVEL` | `INFO` | Application log level |
 

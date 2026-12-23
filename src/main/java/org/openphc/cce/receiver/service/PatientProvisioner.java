@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.util.Map;
@@ -31,7 +32,7 @@ public class PatientProvisioner {
     private static final String DEFAULT_GENDER = "F";
     private static final String DEFAULT_BIRTHDATE = "1970-01-01";
 
-    // Pools used to mint a plausible random name when SPICE returns no
+    // Pools used to mint a plausible random name when no lookup source returns
     // demographics for an unknown patient. Keeps placeholder rows in OpenMRS
     // from collapsing into a wall of identical "Unknown Patient-<id>" entries.
     private static final String[] RANDOM_GIVEN_NAMES = {
@@ -50,20 +51,20 @@ public class PatientProvisioner {
     private final RestClient restClient;
     private final DiscoveredConfig discoveredConfig;
     private final OpenMrsConfigDiscovery configDiscovery;
-    private final SpicePatientLookup spicePatientLookup;
+    private final PatientDemographicsLookup demographicsLookup;
     private final ObjectMapper objectMapper = JsonMapper.builder().build();
     private final String placeholderIdentifierTypeName;
 
     public PatientProvisioner(@Qualifier("openmrsRestClient") RestClient restClient,
                               DiscoveredConfig discoveredConfig,
                               OpenMrsConfigDiscovery configDiscovery,
-                              SpicePatientLookup spicePatientLookup,
+                              PatientDemographicsLookup demographicsLookup,
                               @Value("${openmrs.placeholder-patient.identifier-type-name:national-id}")
                                   String placeholderIdentifierTypeName) {
         this.restClient = restClient;
         this.discoveredConfig = discoveredConfig;
         this.configDiscovery = configDiscovery;
-        this.spicePatientLookup = spicePatientLookup;
+        this.demographicsLookup = demographicsLookup;
         this.placeholderIdentifierTypeName = placeholderIdentifierTypeName;
     }
 
@@ -86,6 +87,29 @@ public class PatientProvisioner {
         log.info("Patient not found for identifier '{}' (system='{}') — auto-creating placeholder",
                 identifierValue, identifierSystem);
         return createPlaceholder(identifierValue, identifierSystem);
+    }
+
+    /**
+     * Whether {@code uuid} is the UUID of an OpenMRS patient. A UUID-shaped subject is not always one: a sending
+     * system may use UUIDs as its own patient ids, and such a patient is then found (or provisioned) by identifier.
+     * Only a definite 404 answers false; any other failure answers true, so OpenMRS being unreachable does not turn
+     * a known patient into a new placeholder.
+     */
+    public boolean exists(String uuid) {
+        if (uuid == null || uuid.isBlank()) return false;
+        try {
+            restClient.get()
+                    .uri("/patient/{uuid}?v=custom:(uuid)", uuid)
+                    .retrieve()
+                    .toBodilessEntity();
+            return true;
+        } catch (HttpClientErrorException.NotFound e) {
+            log.info("No OpenMRS patient with UUID '{}': resolving it as an identifier", uuid);
+            return false;
+        } catch (Exception e) {
+            log.warn("Could not check OpenMRS patient UUID '{}': {}", uuid, e.getMessage());
+            return true;
+        }
     }
 
     /** Pure lookup — returns {@code null} if no patient matches. */
@@ -111,13 +135,15 @@ public class PatientProvisioner {
         try {
             ObjectNode payload = objectMapper.createObjectNode();
 
-            // Try to fetch real demographics from SPICE; fall back to placeholder defaults.
-            SpicePatientLookup.Demographics demographics = null;
-            if (spicePatientLookup != null && spicePatientLookup.isEnabled()) {
-                demographics = spicePatientLookup.fetchByIdentifier(identifierValue);
-                if (demographics != null) {
-                    log.info("Fetched SPICE demographics for identifier '{}': given='{}' family='{}' gender='{}' birthDate='{}'",
-                            identifierValue, demographics.givenName(), demographics.familyName(),
+            // Try to fetch real demographics from the sending systems' FHIR servers; fall back to placeholder defaults.
+            PatientDemographicsLookup.Demographics demographics = null;
+            if (demographicsLookup != null && demographicsLookup.isEnabled()) {
+                PatientDemographicsLookup.Found found =
+                        demographicsLookup.fetchByIdentifier(identifierValue, identifierSystem);
+                if (found != null) {
+                    demographics = found.demographics();
+                    log.info("Fetched demographics from {} for identifier '{}': given='{}' family='{}' gender='{}' birthDate='{}'",
+                            found.source(), identifierValue, demographics.givenName(), demographics.familyName(),
                             demographics.gender(), demographics.birthDate());
                 }
             }

@@ -830,7 +830,9 @@ public class FhirToRestTransformer {
         if (!reference.isBlank()) {
             String tail = extractUuidFromReference(reference);
             if (tail != null) {
-                if (isUuid(tail)) return tail;
+                // A UUID is taken as the OpenMRS patient only when that patient exists: a sending system may use
+                // UUIDs as its own patient ids, and those are resolved (or provisioned) by identifier below.
+                if (isUuid(tail) && patientProvisioner.exists(tail)) return tail;
                 refCandidate = tail;
                 String resolved = patientProvisioner.lookup(refCandidate);
                 if (resolved != null) return resolved;
